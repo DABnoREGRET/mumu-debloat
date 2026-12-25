@@ -2,7 +2,7 @@
 import sys,os,json,struct,hashlib,shutil,stat,subprocess,io,contextlib,time
 KIT,W=map(os.path.abspath,sys.argv[1:3]); sys.dont_write_bytecode=True; sys.path.insert(0,KIT); import debloat as D
 mk=os.path.join(W,'kit'); os.makedirs(os.path.join(mk,'profiles'),exist_ok=True)
-for f in('debloat.py','debloat.bat'): shutil.copy(os.path.join(KIT,f),mk)
+for f in('debloat.py','debloat.bat','location.bat','location.py'): shutil.copy(os.path.join(KIT,f),mk)
 real=json.load(open(os.path.join(KIT,'profiles','6.8.9.0.json'),encoding='utf-8'))
 H=lambda b:hashlib.sha256(b).hexdigest(); PING=open(r'C:\Windows\System32\PING.EXE','rb').read()
 def pe(seed,n):
@@ -129,6 +129,23 @@ def bat():
     for m in('apply','status','restore'):
         x=subprocess.run('"%s" %s --root "%s"'%(os.path.join(d,'debloat.bat'),m,r),shell=False,capture_output=True,text=True,env=e,errors='replace'); t=[l.strip().lower() for l in x.stdout.splitlines()]; ok(x.returncode==0 and host not in t,x)
     ok(snap(r)==a)
+@test
+def purge_mode():
+    r=tree('purge_m'); ok(run('apply',r)[0]==0)
+    bk=os.path.join(r,'debloat_backup'); ok(os.path.isdir(bk))
+    rc,o=run('purge',r); ok(rc==1 and os.path.isdir(bk),'must refuse without --yes: '+o)
+    rc,o=run('purge',r,'--yes'); ok(rc==0 and not os.path.exists(bk),o)
+    ok(not any('Remote' in k or 'CefView' in k for k in snap(r)))
+    ok(run('purge',r,'--yes')[0]==0,'second purge idempotent')
+    ok(run('restore',r)[0]==0,'restore after purge must not crash')
+@test
+def apply_purge():
+    r=tree('apply_p'); a=snap(r,True); bk=os.path.join(r,'debloat_backup')
+    rc,o=run('apply',r,'--purge'); ok(rc==1 and snap(r,True)==a,'must refuse without --yes: '+o)
+    rc,o=run('apply',r,'--purge','--yes'); ok(rc==0 and not os.path.exists(bk),o)
+    s=snap(r,True)
+    ok(not any('Remote' in k or 'CefView' in k or 'debloat_backup' in k for k in s))
+    ok(run('status',r)[0]==0)
 bad=0
 for f in T:
     t=time.time()

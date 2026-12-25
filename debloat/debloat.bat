@@ -1,14 +1,21 @@
 @echo off
 rem  debloat.bat            debloat MuMuPlayer (safe to run again)
+rem  debloat.bat --purge    apply and permanently delete bloat (non-restorable)
+rem  debloat.bat purge      permanently delete bloat and debloat_backup (non-restorable)
 rem  debloat.bat status     only show what would change
 rem  debloat.bat restore    put the stock files back
 setlocal
-set "MODE=%~1"
-if "%MODE%"=="" set "MODE=apply"
 set "PY="
 for %%P in (py.exe python.exe) do if not defined PY %%P -c "import sys; sys.exit(sys.version_info < (3, 8))" >nul 2>&1 && set "PY=%%P"
 if not defined PY (echo Python 3.8 or newer is needed: https://www.python.org/downloads/ & set "RC=1" & goto :end)
-%PY% "%~dp0debloat.py" %MODE% %2 %3 %4
+set "A1=%~1"
+if "%A1%"=="" (
+  %PY% "%~dp0debloat.py" apply
+) else if "%A1:~0,1%"=="-" (
+  %PY% "%~dp0debloat.py" apply %*
+) else (
+  %PY% "%~dp0debloat.py" %*
+)
 set "RC=%ERRORLEVEL%"
 :end
 setlocal EnableDelayedExpansion

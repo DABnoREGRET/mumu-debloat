@@ -75,6 +75,51 @@ def move(src, dst):
             os.chmod(dst if os.path.exists(dst) else src, stat.S_IREAD)
 
 
+def remove_file(p):
+    writable(p)
+    try:
+        os.remove(p)
+    except OSError as e:
+        raise Stop('cannot delete %s: %s' % (p, e.strerror))
+
+
+def rmtree(path):
+    if not os.path.exists(path):
+        return
+    for d, dirs, fs in os.walk(path, topdown=False):
+        for fn in fs:
+            remove_file(os.path.join(d, fn))
+        for dn in dirs:
+            p = os.path.join(d, dn)
+            writable(p)
+            try:
+                os.rmdir(p)
+            except OSError as e:
+                raise Stop('cannot remove folder %s: %s' % (p, e.strerror))
+    writable(path)
+    try:
+        os.rmdir(path)
+    except OSError as e:
+        raise Stop('cannot remove folder %s: %s' % (path, e.strerror))
+
+
+def confirm_purge(yes, lines):
+    for l in lines:
+        print(l)
+    print('WARNING: permanent deletion cannot be undone. Only reinstalling/repairing MuMuPlayer restores deleted files.')
+    if yes:
+        return
+    if sys.stdin.isatty():
+        try:
+            ans = input('Permanently delete these files? [y/N]: ').strip().lower()
+        except EOFError:
+            ans = ''
+        if ans not in ('y', 'yes'):
+            raise Stop('cancelled; nothing was deleted.')
+        return
+    raise Stop('permanent deletion is non-restorable; re-run with --yes to confirm. Nothing was deleted.')
+
+
 def pe_checksum(d):
     pe, = struct.unpack_from('<I', d, 60)
     d[pe + 88:pe + 92] = bytes(4)
@@ -219,7 +264,7 @@ def running(root, ignore):
 # --- steps: each returns a list of lines to show, and changes things only when go is true.
 # bks lists the backup folders; the first is the one written to.
 
-def step_files(root, bks, prof, mode, go):
+def step_files(root, bks, prof, mode, go, purge=False):
     out = []
     for spec in prof['files']:
         f = File(root, bks, spec)
@@ -247,7 +292,7 @@ def step_files(root, bks, prof, mode, go):
             out.append('ok       %s: all %d edits in place%s' % (f.name, len(f.edits), extra))
             continue
         if go:
-            if not f.saved():
+            if not purge and not f.saved():
                 d = f.stock()
                 keep = f.backups[0] + ('' if d else '.before-debloat')
                 if d or not os.path.exists(keep):
@@ -266,9 +311,31 @@ def walk(p):
         yield p
 
 
-def step_remove(root, bks, prof, mode, go):
+def step_remove(root, bks, prof, mode, go, purge=False):
     out = []
     for g in prof['remove']:
+        if purge and mode != 'restore':
+            n = size = 0
+            dirs = []
+            for rel in g['paths']:
+                target = os.path.join(root, *rel.split('/'))
+                if os.path.isdir(target):
+                    dirs.append(target)
+                for src in walk(target):
+                    n, size = n + 1, size + os.path.getsize(src)
+                    if go:
+                        remove_file(src)
+            if go:
+                for target in dirs:
+                    if os.path.isdir(target):
+                        rmtree(target)
+            if n:
+                out.append('delete   %s: %d files, %d MB (permanent)' % (g['feature'], n, size >> 20))
+            elif dirs:
+                out.append('delete   %s: empty folder(s) (permanent)' % g['feature'])
+            else:
+                out.append('ok       %s: already gone' % g['feature'])
+            continue
         n = size = 0
         for a, b in [(k, root) for k in bks] if mode == 'restore' else [(root, bks[0])]:
             for src in [p for rel in g['paths'] for p in walk(os.path.join(a, *rel.split('/')))]:
@@ -287,7 +354,7 @@ def step_remove(root, bks, prof, mode, go):
     return out
 
 
-def step_config(root, bks, prof, mode, go):
+def step_config(root, bks, prof, mode, go, purge=False):
     """Blank the helper program names; remember only those values, so restore never rolls back the rest."""
     out, state = [], os.path.join(bks[0], 'config.json')
     kept = json.loads(read(state).decode('utf-8')) if os.path.isfile(state) else {}
@@ -318,8 +385,9 @@ def step_config(root, bks, prof, mode, go):
         if go and mode == 'restore':
             write(p, new, old['readonly'])
         elif go:
-            kept[rel] = old
-            write(state, json.dumps(kept, indent=1).encode('utf-8'), False)
+            if not purge:
+                kept[rel] = old
+                write(state, json.dumps(kept, indent=1).encode('utf-8'), False)
             write(p, new, True)     # read-only, so MuMu cannot switch them back on
         out.append('restore  %s' % rel if mode == 'restore' else 'edit     %s: switch off updater, telemetry and remote helpers' % rel)
     if go and mode == 'restore' and os.path.isfile(state):
@@ -341,7 +409,7 @@ def step_config(root, bks, prof, mode, go):
     return out
 
 
-def step_location(root, bks, prof, mode, go):
+def step_location(root, bks, prof, mode, go, purge=False):
     v, out = prof['vm_location'], []
     if mode == 'restore':
         return ['ok       VM default location: correction kept (the stock value is a typo)']
@@ -398,7 +466,7 @@ def _iter_procs():
     return re.findall(r'^"([^"]+)","(\d+)"', r.stdout.decode('ascii', 'replace'), re.M)
 
 
-def step_service(root, bks, prof, mode, go):
+def step_service(root, bks, prof, mode, go, purge=False):
     if not WIN:
         return []
     import winreg
@@ -491,8 +559,9 @@ def step_service(root, bks, prof, mode, go):
             if go is not None and not ctypes.windll.shell32.IsUserAnAdmin():
                 raise Stop('the Windows service %s has to be deleted too. Run this as administrator. Nothing was changed.' % name)
             if go:
-                kept[name] = {'start': start, 'image': raw_image, 'display': display}
-                write(state, json.dumps(kept, indent=1).encode('utf-8'), False)
+                if not purge:
+                    kept[name] = {'start': start, 'image': raw_image, 'display': display}
+                    write(state, json.dumps(kept, indent=1).encode('utf-8'), False)
                 subprocess.run(['sc.exe', 'stop', name], capture_output=True)
                 r = subprocess.run(['sc.exe', 'delete', name], capture_output=True, text=True)
                 if r.returncode == 1072:
@@ -550,7 +619,7 @@ def step_service(root, bks, prof, mode, go):
     return out
 
 
-def step_deploy(root, bks, prof, mode, go):
+def step_deploy(root, bks, prof, mode, go, purge=False):
     items = prof.get('deploy', [])
     if not items:
         return []
@@ -579,18 +648,73 @@ def step_deploy(root, bks, prof, mode, go):
     return out
 
 
-STEPS = (step_service, step_files, step_remove, step_config, step_location, step_deploy)
+def step_backup(root, bks, prof, mode, go, purge=False):
+    if mode == 'restore':
+        return []
+    top = os.path.join(root, 'debloat_backup')
+    n = size = 0
+    if os.path.isdir(top):
+        for p in walk(top):
+            n, size = n + 1, size + os.path.getsize(p)
+    if mode == 'status':
+        if n or os.path.isdir(top):
+            return ['ok       debloat_backup: %d files, %d MB (run purge to permanently delete)' % (n, size >> 20)]
+        return []
+    if purge:
+        if not os.path.exists(top):
+            return ['ok       debloat_backup: none']
+        if go:
+            rmtree(top)
+        return ['delete   debloat_backup: %d files, %d MB (permanent)' % (n, size >> 20)]
+    return []
+
+
+STEPS = (step_service, step_files, step_remove, step_config, step_location, step_deploy, step_backup)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('mode', nargs='?', default='status', choices=('status', 'apply', 'restore'))
+    ap.add_argument('mode', nargs='?', default='status', choices=('status', 'apply', 'restore', 'purge'))
     ap.add_argument('--root', help='MuMuPlayer folder (default: found from the registry)')
     ap.add_argument('--untested', action='store_true', help='allow a version whose edits were checked but never run')
+    ap.add_argument('--purge', '--perma-delete', dest='purge', action='store_true',
+                    help='permanently delete removed bloat and debloat_backup (non-restorable)')
+    ap.add_argument('-y', '--yes', action='store_true', help='confirm permanent deletion without prompting')
     a = ap.parse_args()
+    if a.purge and a.mode not in ('apply', 'purge'):
+        raise Stop('--purge only applies to apply or purge mode.')
     root = find_root(a.root)
+    top = os.path.join(root, 'debloat_backup')
+    if a.mode == 'purge':
+        try:
+            prof = load_profile(root, 'restore')
+            ver = prof['version']
+            bks = [os.path.join(top, ver)] + ([top] if ver == LEGACY else [])
+            print('MuMuPlayer %s in %s\n' % (ver, root))
+        except Stop:
+            prof = None
+            bks = [top]
+            print('MuMuPlayer in %s\n' % root)
+        rem_preview = step_remove(root, bks, prof, 'purge', False, purge=True) if prof else []
+        bak_preview = step_backup(root, bks, prof, 'purge', False, purge=True)
+        actionable = [l for l in rem_preview + bak_preview if not l.startswith('ok')]
+        if not actionable:
+            print('ok       nothing to purge')
+            return 0
+        rem_actionable = [l for l in rem_preview if not l.startswith('ok')]
+        if prof and rem_actionable:
+            ignore = {os.path.basename(p).lower() for g in prof['remove'] for p in g['paths']} | {'adb.exe'}
+            busy = running(root, ignore)
+            if busy:
+                raise Stop('MuMuPlayer is running (%s). Close the VM, exit MuMu from the tray, then run this again.' % ', '.join(busy))
+        confirm_purge(a.yes, actionable)
+        out = (step_remove(root, bks, prof, 'purge', True, purge=True) if prof else []) + step_backup(root, bks, prof, 'purge', True, purge=True)
+        for l in out:
+            print(l)
+        print('\nDone.')
+        return 0
     prof = load_profile(root, a.mode)
-    ver, top = prof['version'], os.path.join(root, 'debloat_backup')
+    ver = prof['version']
     bks = [os.path.join(top, ver)] + ([top] if ver == LEGACY else [])
     print('MuMuPlayer %s in %s\n' % (ver, root))
     if a.mode == 'status':
@@ -605,14 +729,20 @@ def main():
     busy = running(root, ignore)
     if busy:
         raise Stop('MuMuPlayer is running (%s). Close the VM, exit MuMu from the tray, then run this again.' % ', '.join(busy))
+    preview = []
     for s in STEPS:     # dry run of every step, so a problem in a late one stops us before the first change
-        s(root, bks, prof, a.mode, False)
+        preview.extend(s(root, bks, prof, a.mode, False, purge=a.purge))
+    if a.mode == 'apply' and a.purge:
+        del_lines = [l for l in preview if l.startswith('delete')]
+        if not del_lines:
+            del_lines = ['apply with --purge: no stock backups will be saved (non-restorable)']
+        confirm_purge(a.yes, del_lines)
     warn = False
     for s in STEPS:
-        for l in s(root, bks, prof, a.mode, True):
+        for l in s(root, bks, prof, a.mode, True, purge=a.purge):
             print(l)
             warn |= l.startswith('WARNING')
-    left = [l for s in STEPS for l in s(root, bks, prof, a.mode, None) if not l.startswith(('ok', 'WARNING'))]
+    left = [l for s in STEPS for l in s(root, bks, prof, a.mode, None, purge=a.purge) if not l.startswith(('ok', 'WARNING'))]
     if left and not warn:
         raise Stop('these are still not done:\n  ' + '\n  '.join(left))
     print('\nDone%s.' % (', with the warnings above' if warn else ''))

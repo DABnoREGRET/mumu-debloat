@@ -11,7 +11,7 @@ beside it as system.vdi.ksu325.bak.
 """
 import argparse, glob, hashlib, json, lzma, os, re, shutil, struct, subprocess, sys
 
-from debloat import HERE, Stop, find_root, running, writable
+from debloat import HERE, Stop, confirm_purge, find_root, remove_file, running, writable
 
 BACKUP = '.ksu325.bak'
 IMAGE_ID = slice(0x188, 0x198)      # MuMu writes a fresh id here on every install; it is kept and not compared
@@ -156,9 +156,26 @@ def overlays(root, patch):
     return out
 
 
-def image_job(root, mode, untested):
+def image_job(root, mode, untested, purge=False, yes=False):
     patches = [Patch(p) for p in sorted(glob.glob(os.path.join(HERE, 'kernelsu', '*.xz')))]
     images = glob.glob(os.path.join(glob.escape(root), 'nx_device', '*', 'vms', '*-base'))
+    if mode == 'purge':
+        targets = []
+        for folder in sorted(images):
+            cur = os.path.join(folder, 'system.vdi')
+            bak = cur + BACKUP
+            if os.path.exists(cur) and os.path.exists(bak):
+                targets.append((bak, 'delete   %s: %d MB (permanent)' % (os.path.relpath(bak, root), os.path.getsize(bak) >> 20)))
+        if not targets:
+            print('ok       no stock VDI backups to purge')
+            return
+        confirm_purge(yes, [l for _, l in targets])
+        for bak, l in targets:
+            remove_file(bak)
+            print(l)
+        return
+    if mode == 'apply' and purge:
+        confirm_purge(yes, ['delete   stock system.vdi backup(s) after verified patch (permanent)'])
     done = 0
     for folder in sorted(images):
         cur = os.path.join(folder, 'system.vdi')
@@ -181,12 +198,16 @@ def image_job(root, mode, untested):
         label = 'KernelSU %s, loadable module' % info['kernelsu'] if state == 'patched' else 'stock, KernelSU 3.2.5 built in'
         if mode == 'status':
             print('%s  %s (MuMu %s): %s' % (state.ljust(7), name, info['name'], label))
-            print('         stock copy: %s' % ('present' if os.path.exists(bak) else 'none'))
+            print('         stock copy: %s' % ('present (%d MB, run purge to delete permanently)' % (os.path.getsize(bak) >> 20) if os.path.exists(bak) else 'none'))
             if state == 'stock' and not info['tested']:
                 print('         the %s patch was only started in QEMU, never in MuMu; apply needs --untested' % info['name'])
             continue
         if state == ('patched' if mode == 'apply' else 'stock'):
             print('ok       %s: already %s' % (name, label))
+            if mode == 'apply' and purge and os.path.exists(bak):
+                sz = os.path.getsize(bak) >> 20
+                remove_file(bak)
+                print('delete   %s: %d MB (permanent)' % (os.path.relpath(bak, root), sz))
             continue
         clash = overlays(root, patch)
         if clash:
@@ -211,6 +232,9 @@ def image_job(root, mode, untested):
                 if file_sum(new) != info['patched_file']:
                     raise Stop('the new image did not come out as expected. Nothing was changed.')
                 swap(new, cur, bak)
+                if purge and os.path.exists(cur) and os.path.exists(bak):
+                    remove_file(bak)
+                    print('delete   %s (permanent)' % os.path.relpath(bak, root))
             finally:
                 if os.path.exists(new) and os.path.exists(cur):
                     os.remove(new)
@@ -275,20 +299,25 @@ def app_job(root):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('mode', nargs='?', default='status', choices=('status', 'apply', 'restore', 'app'))
+    ap.add_argument('mode', nargs='?', default='status', choices=('status', 'apply', 'restore', 'app', 'purge'))
     ap.add_argument('--root', help='MuMuPlayer folder (default: found from the registry)')
     ap.add_argument('--untested', action='store_true', help='allow a version that was never started in MuMu itself')
+    ap.add_argument('--purge', '--perma-delete', dest='purge', action='store_true',
+                    help='delete stock system.vdi backup after applying (non-restorable)')
+    ap.add_argument('-y', '--yes', action='store_true', help='confirm permanent deletion without prompting')
     a = ap.parse_args()
+    if a.purge and a.mode not in ('apply', 'purge'):
+        raise Stop('--purge only applies to apply or purge mode.')
     root = find_root(a.root)
     print('MuMuPlayer in %s\n' % root)
     if a.mode == 'app':
         app_job(root)
         return
-    if a.mode != 'status':
+    if a.mode in ('apply', 'restore'):
         busy = running(root, HELPERS)
         if busy:
             raise Stop('MuMuPlayer is running (%s). Close the VM, exit MuMu from the tray, then run this again.' % ', '.join(busy))
-    image_job(root, a.mode, a.untested)
+    image_job(root, a.mode, a.untested, purge=a.purge, yes=a.yes)
     if a.mode != 'status':
         print('\nDone.')
 

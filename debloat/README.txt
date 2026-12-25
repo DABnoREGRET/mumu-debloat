@@ -4,10 +4,14 @@ See ..\README.md for the full fresh-PC walkthrough.
 Needs Python 3.8+ and MuMuPlayer closed (VM shut down + exited from tray).
 
   debloat.bat            debloat + VIP Theme + nolog + Virtual Location hook + delete remote svc
+  debloat.bat --purge    apply and permanently delete bloat (non-restorable)
+  debloat.bat purge      permanently delete bloat and debloat_backup (non-restorable)
   debloat.bat status     show state without changing anything
   debloat.bat restore    restore stock files, configs, logs, and deleted service
 
   kernelsu.bat           patch base system.vdi to KernelSU 3.3.2 (32767) LKM
+  kernelsu.bat --purge   apply and delete stock VDI backup (non-restorable)
+  kernelsu.bat purge     permanently delete system.vdi.ksu325.bak (non-restorable)
   kernelsu.bat status    show which KernelSU is in the base image
   kernelsu.bat restore   restore system.vdi.ksu325.bak
   kernelsu.bat app       upgrade KernelSU Manager APK in running VMs

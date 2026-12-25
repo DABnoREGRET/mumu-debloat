@@ -65,8 +65,17 @@ def crash():
             if not hit: break
         c+=n-1
     return '%d crash points'%c
+def purge_backup():
+    r,p=tree('pu',IMG['A'][0]); ok(run('apply',r)[0]==0 and os.path.exists(p+K.BACKUP))
+    rc,o=run('purge',r); ok(rc==1 and os.path.exists(p+K.BACKUP),'must refuse without --yes: '+o)
+    rc,o=run('purge',r,'--yes'); ok(rc==0 and not os.path.exists(p+K.BACKUP) and rd(p)==IMG['A'][1],o)
+    ok(run('restore',r)[0]==1 and rd(p)==IMG['A'][1],'restore after purge must fail safely')
+    r2,p2=tree('pu2',IMG['A'][0])
+    rc,o=run('apply',r2,'--purge'); ok(rc==1 and rd(p2)==IMG['A'][0] and not os.path.exists(p2+K.BACKUP),'must refuse without --yes: '+o)
+    rc,o=run('apply',r2,'--purge','--yes'); ok(rc==0 and rd(p2)==IMG['A'][1] and not os.path.exists(p2+K.BACKUP),o)
+    rc,o=run('status',r2); ok(rc==0 and 'patched' in o and 'none' in o,o)
 bad=0
-for f in cycle,untested,refuse,reinstall,update,wrong_backup,overlay,crash:
+for f in cycle,untested,refuse,reinstall,update,wrong_backup,overlay,crash,purge_backup:
     t=time.time()
     try: m=f() or ''; s='pass'
     except Exception as e: s='FAIL'; m='%s: %s'%(type(e).__name__,str(e)[:500]); bad+=1

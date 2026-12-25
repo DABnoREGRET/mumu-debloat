@@ -92,10 +92,14 @@ debloat\kernelsu.bat app
 
 ```bat
 debloat\debloat.bat               :: apply debloat + VIP Theme + service delete (idempotent)
+debloat\debloat.bat --purge       :: apply and permanently delete bloat (non-restorable)
+debloat\debloat.bat purge         :: permanently delete bloat and debloat_backup (non-restorable)
 debloat\debloat.bat status        :: inspect state without changing anything
 debloat\debloat.bat restore       :: revert files, configs, and recreate deleted service
 
 debloat\kernelsu.bat              :: patch base system.vdi to KernelSU 3.3.2 (32767)
+debloat\kernelsu.bat --purge      :: apply and delete stock VDI backup (non-restorable)
+debloat\kernelsu.bat purge        :: permanently delete system.vdi.ksu325.bak (non-restorable)
 debloat\kernelsu.bat status       :: show current KernelSU status in base image
 debloat\kernelsu.bat restore      :: restore system.vdi.ksu325.bak
 debloat\kernelsu.bat app          :: upgrade KernelSU Manager APK in running VMs
@@ -104,7 +108,7 @@ debloat\location.bat              :: open standalone Virtual Location map window
 debloat\location.bat -v 0         :: pre-select VM index 0
 ```
 
-Add `--root "D:\MuMuPlayer"` after any command if MuMuPlayer is not auto-detected from the Windows registry.
+Add `--root "D:\MuMuPlayer"` after any command if MuMuPlayer is not auto-detected from the Windows registry. Permanent deletion (`purge` / `--purge` / `--perma-delete`) prompts for confirmation unless `--yes` (`-y`) is passed and **cannot be undone** — only reinstalling or repairing MuMuPlayer restores deleted files.
 
 ## What Gets Changed
 
