@@ -1,0 +1,11 @@
+# Offline NetEase installers (download from LOVECHEN/mumu-release)
+MuMu-setup-*.exe
+*.exe
+
+# Backups, disk images, temp & Python cache
+*.bak
+*.vdi
+*.tmp
+*.debloat-tmp
+__pycache__/
+*.py[cod]

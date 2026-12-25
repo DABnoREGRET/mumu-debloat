@@ -1,0 +1,164 @@
+# MuMuPlayer Setup, Debloat & KernelSU Kit
+
+Reproducible Windows kit to install **MuMuPlayer 12 (Android 15, overseas)** silently, remove bloat/remote services, unlock the **VIP Theme** toggle, fix Virtual Location map tiles, and upgrade the shared base image to **KernelSU 3.3.2 (32767) LKM**.
+
+## Supported Versions
+
+| Version | Debloat + VIP Theme | KernelSU 3.3.2 LKM |
+| --- | --- | --- |
+| `6.8.9.0` | Tested | Tested |
+| `6.8.24.0` | Tested | Tested |
+
+Any other version is refused before modifying any files.
+
+## Prerequisites
+
+- Windows 10/11 x64
+- **Python 3.8+** (`py.exe` or `python.exe` in `PATH`, standard library only)
+- **~2.4 GB free disk space** on the MuMuPlayer drive (for the stock `system.vdi.ksu325.bak` backup)
+- **Administrator rights** for `install_mumu.bat` and for stopping/deleting `MuMuPlayerRemoteService`
+
+## Fresh PC / Upgrade Walkthrough
+
+### 1. Clone this repository
+
+```bat
+git clone https://github.com/DABnoREGRET/mumu-debloat.git MumuSetup
+cd MumuSetup
+```
+
+### 2. Download the offline installers
+
+Download the **6.8.24** overseas installers from [LOVECHEN/mumu-release (`win-6.8.24`)](https://github.com/LOVECHEN/mumu-release/releases#release-win-6.8.24) into the repo root (next to `install_mumu.bat`):
+
+| File | SHA-256 |
+| --- | --- |
+| `MuMu-setup-nxmain-V1.8.24.6331-overseas-1216224210.exe` | `f3390c9d36b42a453b84a62cc0cff0b6c128b43e67374473c08901e99586238c` |
+| `MuMu-setup-mumu15-V15.8.24.6330-overseas-1216224517.exe` | `45db690c9ba83893ec8832f45150f281789dfff6e81dd48e13e38c05a437c05f` |
+
+Optional checksum check in PowerShell:
+
+```powershell
+Get-FileHash .\MuMu-setup-*.exe -Algorithm SHA256
+```
+
+### 3. Install MuMuPlayer 6.8.24.0 silently
+
+Right-click **`install_mumu.bat`** → **Run as administrator**.
+
+- Default target: `H:\MuMuPlayer`
+- Custom target: `install_mumu.bat "D:\MuMuPlayer"`
+- Clears read-only flags on previously locked config/core binaries before running `install_prepare` and `commit`.
+- Wait until it prints `ALL_OK`.
+
+### 4. Close MuMuPlayer completely
+
+Close any running VM window and exit MuMuPlayer from the Windows system tray.
+
+### 5. Run the debloat script
+
+Right-click **`debloat\debloat.bat`** → **Run as administrator** (safe to run multiple times).
+
+Order of operations:
+1. Stops `MuMuPlayerRemoteService`.
+2. Kills any running `MuMuPlayerRemoteService.exe`, `MuMuPlayerRemoteBackend.exe`, `MuMuPlayerRemoteHealthd.exe`, and `StreamerCodecDetector.exe` processes.
+3. **Deletes** `MuMuPlayerRemoteService` via `sc.exe delete` (and optional `MuMuPlayerRemoteHealthd` if ever registered), saving metadata to `debloat_backup\<version>\service.json` for restore.
+4. Patches Manager (`MuMuNxMainCore.dll` / `MuMuNxMain.exe`), VM (`MuMuNxDevice.exe`), and `NxDeviceResource.rcc`.
+5. Moves remote, updater, desktop ads, telemetry, WeChat games, and the manager's `CefView` browser into `<MuMu>\debloat_backup\<version>\`.
+6. Blanks helper entries in `install_config.json` and marks it read-only.
+7. Fixes the default Vietnam latitude typo (`2.03°N` → `21.03°N` Hanoi) in VM `customer_config.json`.
+
+### 6. Update KernelSU to v3.3.2 (LKM)
+
+Run **`debloat\kernelsu.bat`** (takes ~10 seconds, safe to run again).
+
+- Patches the shared Android 15 base image (`nx_device\15.0\vms\MuMuPlayerGlobal-15.0-base\system.vdi`) in place via an atomic swap.
+- Keeps the original image beside it as `system.vdi.ksu325.bak`.
+
+### 7. Upgrade the KernelSU app in existing VMs
+
+New VMs automatically install KernelSU 3.3.2 when root permission is enabled in VM settings. For **existing** VMs that already have the older KernelSU app:
+
+1. Start the VM(s).
+2. Run:
+
+```bat
+debloat\kernelsu.bat app
+```
+
+## Command Reference
+
+```bat
+debloat\debloat.bat               :: apply debloat + VIP Theme + service delete (idempotent)
+debloat\debloat.bat status        :: inspect state without changing anything
+debloat\debloat.bat restore       :: revert files, configs, and recreate deleted service
+
+debloat\kernelsu.bat              :: patch base system.vdi to KernelSU 3.3.2 (32767)
+debloat\kernelsu.bat status       :: show current KernelSU status in base image
+debloat\kernelsu.bat restore      :: restore system.vdi.ksu325.bak
+debloat\kernelsu.bat app          :: upgrade KernelSU Manager APK in running VMs
+```
+
+Add `--root "D:\MuMuPlayer"` after any command if MuMuPlayer is not auto-detected from the Windows registry.
+
+## What Gets Changed
+
+- **Manager:** removes login/account prompts, avatar button, Remote Play, mobile app menu item, Feedback, Message Center, Game Boost/Zone shortcuts, and the left sidebar; widens VM rows (`788` → `860`).
+- **VM window:** removes Remote Control, Game Boost, Game Zone, Feedback, and login/purchase pop-ups. Lightning Boost (fast start) stays enabled.
+- **VIP Theme toggle:** adds a **VIP Theme** switch in **Settings → General → Theme setting** (implemented via [src/vip_toggle.s](src/vip_toggle.s)); persists across Light/Dark switches and VM windows without overwriting `nxmain.is_member_theme`.
+- **Virtual Location fixes:** replaces blocked OpenStreetMap tile URLs with Google Maps raster tiles (`mt{s}.google.com/vt/lyrs=m`) in `NxDeviceResource.rcc`, and fixes default Hanoi latitude (`2.0333` → `21.0333`).
+- **Remote service cleanup:** stops/kills lingering remote & healthd processes (including orphan `MuMuPlayerRemoteHealthd.exe` instances) and deletes `MuMuPlayerRemoteService`.
+- **KernelSU 3.3.2 LKM:** replaces MuMu's built-in 3.2.5 (`32525`) with a custom-built `kernelsu.ko` LKM matching MuMu's kernel struct layout.
+
+## Notes & Caveats
+
+- Edited executables no longer match NetEase's digital signature (the certificate table is kept intact so MuMu's loader accepts them, but AV software may flag modified binaries).
+- **32-bit x86 apps** cannot get root on KernelSU 3.3.2 (upstream removed ia32 syscall hooks); MuMu's built-in 3.2.5 allowed it.
+- Other server-backed paid features (Remote Play, UU Game Booster, cloud translation) remain unavailable without a NetEase account.
+- Not included in this kit: in-Android app debloating, `hosts` file rules, or Windows firewall rules.
+- Map tiles use an undocumented Google tile URL; swap it before redistributing publicly.
+- Running a MuMu repair or update restores stock binaries and `system.vdi` — re-run `debloat\debloat.bat` and `debloat\kernelsu.bat` afterwards.
+
+## Verification & Rollback
+
+Check live state anytime:
+
+```bat
+debloat\debloat.bat status
+debloat\kernelsu.bat status
+```
+
+Run the automated scenario test suites (uses isolated temp fake installs — does not touch your live MuMuPlayer):
+
+```bat
+python tests\tests.py H:\MumuSetup\debloat %TEMP%\mumu-test-debloat
+python tests\tests_ksu.py H:\MumuSetup\debloat %TEMP%\mumu-test-ksu
+```
+
+Rollback everything to stock (except the Hanoi `21.03°N` typo fix):
+
+```bat
+debloat\kernelsu.bat restore
+debloat\debloat.bat restore
+```
+
+## Repository Layout
+
+```text
+install_mumu.bat             Silent installer wrapper for MuMuPlayer 6.8.24.0
+debloat/
+  debloat.bat / debloat.py   Service delete, process kill, binary/RCC patcher, file mover, config lock
+  kernelsu.bat / kernelsu.py Dynamic VDI sector patcher & APK updater for KernelSU 3.3.2 LKM
+  profiles/
+    6.8.9.0.json             Exact byte-patch profile for 6.8.9.0
+    6.8.24.0.json            Exact byte-patch profile for 6.8.24.0
+  kernelsu/
+    6.8.9.0.xz               Compressed VDI sector delta for 6.8.9.0
+    6.8.24.0.xz              Compressed VDI sector delta for 6.8.24.0
+  README.txt                 Short offline quick-reference
+src/
+  vip_toggle.s               x86-64 assembly source for the Settings "VIP Theme" toggle cave
+tests/
+  tests.py                   Debloat scenario & crash-recovery test suite (14 tests)
+  tests_ksu.py               KernelSU VDI patch & crash-recovery test suite (8 tests)
+```

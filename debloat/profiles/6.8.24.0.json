@@ -1,0 +1,582 @@
+{
+ "version": "6.8.24.0",
+ "tested": true,
+ "files": [
+  {
+   "path": "nx_main/MuMuNxMainCore.dll",
+   "size": 44216768,
+   "stock_sha256": "81b24fbbbf8b1f0e34281499eff20692d59efc8254a69fb68d06bce80206f469",
+   "pe": true,
+   "edits": [
+    {
+     "feature": "remote",
+     "note": "remote status toasts/tray off",
+     "offset": 2257580,
+     "old": "0f8438040000",
+     "new": "90e938040000"
+    },
+    {
+     "feature": "remote",
+     "note": "open remote tab callback off",
+     "offset": 2288032,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "remote",
+     "note": "no remote start after login 2",
+     "offset": 2296737,
+     "old": "0f84a0000000",
+     "new": "90e9a0000000"
+    },
+    {
+     "feature": "remote",
+     "note": "no remote start after login 1",
+     "offset": 2300004,
+     "old": "0f84a0000000",
+     "new": "90e9a0000000"
+    },
+    {
+     "feature": "feedback",
+     "note": "FeedbackWindow never opens",
+     "offset": 2702736,
+     "old": "40",
+     "new": "c3"
+    },
+    {
+     "feature": "sidebar",
+     "note": "tab click via guard",
+     "offset": 2724518,
+     "old": "e93519f9ff",
+     "new": "e913000000"
+    },
+    {
+     "feature": "sidebar",
+     "note": "guard: device page only",
+     "offset": 2724542,
+     "old": "cccccccccccccccccc",
+     "new": "85d275fbe91919f9ff"
+    },
+    {
+     "feature": "sidebar",
+     "note": "sidebar width 72 -> 0",
+     "offset": 2836040,
+     "old": "ba48000000",
+     "new": "ba00000000"
+    },
+    {
+     "feature": "sidebar",
+     "note": "sidebar: no Remote/Claw buttons",
+     "offset": 2836958,
+     "old": "488b8e88010000",
+     "new": "e9970800009090"
+    },
+    {
+     "feature": "sidebar",
+     "note": "sidebar: no Feedback button",
+     "offset": 2839173,
+     "old": "458bcd4533c0",
+     "new": "e9b400000090"
+    },
+    {
+     "feature": "account",
+     "note": "never create avatarButton",
+     "offset": 2852573,
+     "old": "0f8443070000",
+     "new": "90e943070000"
+    },
+    {
+     "feature": "remote",
+     "note": "no StarDesk error box",
+     "offset": 2912205,
+     "old": "84d20f85c2",
+     "new": "e992030000"
+    },
+    {
+     "feature": "account",
+     "note": "purchase window opener 1 off",
+     "offset": 2951216,
+     "old": "48895c2410",
+     "new": "c390909090"
+    },
+    {
+     "feature": "account",
+     "note": "purchase window opener 2 off",
+     "offset": 2951872,
+     "old": "48895c2410",
+     "new": "c390909090"
+    },
+    {
+     "feature": "account",
+     "note": "free trial dialog 2 off",
+     "offset": 2952640,
+     "old": "4055",
+     "new": "c390"
+    },
+    {
+     "feature": "feedback",
+     "note": "open feedback no-op",
+     "offset": 2963008,
+     "old": "40",
+     "new": "c3"
+    },
+    {
+     "feature": "account",
+     "note": "free trial dialog off",
+     "offset": 2963424,
+     "old": "4055",
+     "new": "c390"
+    },
+    {
+     "feature": "account",
+     "note": "onLoginOverseas no-op (all callers)",
+     "offset": 2991936,
+     "old": "48895c2410",
+     "new": "c390909090"
+    },
+    {
+     "feature": "account",
+     "note": "login trial guide popup off",
+     "offset": 2992960,
+     "old": "48895c2410",
+     "new": "c390909090"
+    },
+    {
+     "feature": "account",
+     "note": "VIP expiry reminder never opens",
+     "offset": 3004199,
+     "old": "746e",
+     "new": "eb6e"
+    },
+    {
+     "feature": "mobile-app",
+     "note": "title menu: no mobile app item",
+     "offset": 3006971,
+     "old": "e89168d2ff",
+     "new": "0f1f440000"
+    },
+    {
+     "feature": "account",
+     "note": "trial guide popup off",
+     "offset": 3048128,
+     "old": "48895c2410",
+     "new": "c390909090"
+    },
+    {
+     "feature": "account",
+     "note": "settings: no cancel-account row",
+     "offset": 4202270,
+     "old": "488bce",
+     "new": "eb1890"
+    },
+    {
+     "feature": "vip-theme",
+     "note": "GeneralSettings: call build_vip_theme_card cave",
+     "offset": 4238829,
+     "old": "33d2488bcfff15c8d65002",
+     "new": "e80e66ca01909090909090"
+    },
+    {
+     "feature": "vip-theme",
+     "note": "ThemeMonitor::isMemberTheme_ always reads nxmain.is_member_theme",
+     "offset": 12144535,
+     "old": "7427",
+     "new": "eb27"
+    },
+    {
+     "feature": "feedback",
+     "note": "ignore VM feedback request",
+     "offset": 17220298,
+     "old": "ffd3",
+     "new": "6690"
+    },
+    {
+     "feature": "vip-theme",
+     "note": "never overwrite nxmain.is_member_theme from account member status",
+     "offset": 19082736,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "account",
+     "note": "no account device-init request",
+     "offset": 21705718,
+     "old": "0f84dd000000",
+     "new": "909090909090"
+    },
+    {
+     "feature": "account",
+     "note": "isLogin = false",
+     "offset": 21715680,
+     "old": "48895c2410",
+     "new": "31c0c39090"
+    },
+    {
+     "feature": "vip-theme",
+     "note": "build_vip_theme_card + vip_switch_slot_impl cave",
+     "offset": 34280448,
+     "old": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "new": "5356415541574881ec98000000b948000000e81c35f5fd4889c34885c00f84950200004c89f24889d9ff15317086004889da4889f9ff1565708600b930000000e8ee34f5fd4889c64885c00f84670200004531c04c89f24889f1ff1540438600ba340000004889f1ff156a4486004889f24889d9ff15f66f8600ba1c000000488d0d927b0300ff15ec0286004889442450488d5424504889f1ff15b1328600488d4c2450ff15be038600b920000000e87f34f5fd4989c74885c00f84f80100004889f24c89f9ff15c44a8600c74424200000000041b9180000004531c0ba180000004c89f9ff159d41860031d24c89f9ff15a24a8600ba09000000488d0d36030000ff15700286004889442450488d542450488d4dd7ff15e4028600488d4c2450ff1541038600b970000000e80234f5fd4889c34885c07462488d55c7488d4c2468e81303f5fd4989f04889c24889d9ff156a868600ba0d000000488d0de0020000ff15100286004889442450488d5424504889d9ff1565fd8500488d4c2450ff15e202860041b9810000004531c04889da4c89f9ff15154a8600ba010000004c89f9ff15174a8600b968000000e88033f5fd4989c54885c00f84f90000004889f24c89e9ff153d778600ba0e000000488d0d79020000ff159b0186004889442450488d5424504c89e9ff15f0fc8500488d4c2450ff156d02860031c0488b0d2c4b6d004885c97405e85239aefe0fb6d04c89e9ff15de76860041b9820000004531c04c89ea4c89f9ff1581498600b918000000e8fa32f5fd4885c0747ac70001000000488d0d950000004889480848c7401000000000488b0d8a76860048894c245848c744246000000000488b0d3d73860048894c244048c744243800000000c744243000000000488944242848c7442420000000004d89f14c8d4424584c89ea488d4c2450ff1543fe8500488d4c2450ff1578fe850031d24889f9ff15fd6d86004881c498000000415f415d5e5bc30f1f400066662e0f1f84000000000085c9740b83f901742683f9027413c34885d2741a4889d1ba18000000e96e78fafd488b4424284885c07403c60000c353565741574883ec68498b41080fb618488b350a4a6d004885f60f84fe0000004c8b7e184d85ff0f84bd000000498d4f50488b01488d542420ff90e80f00000f57c00f114424400f114424508d43308844244048c74424500100000048c74424580f0000004c89f9488b01488d5424204c8d442440ff9090000000488b5424384883fa0f761e48ffc2488b4c24204881fa0010000072084883c227488b49f8e8bc77fafd0f57c00f114424400f11442450488b05999f000048894424408b05969f00008944244848c74424500c00000048c74424580f0000004c89f9488b01488d542440ff90a8000000ff15017686004885c074294889c74889f9ff15e875860083e80283f80176050fb6d3eb07ba0300000029da4889f9ff15c37586004883c468415f5f5e5bc390564950205468656d65005669705468656d654c6162656c005669705468656d6553776974636800"
+    },
+    {
+     "feature": "sidebar",
+     "note": "device list: square top-left corner",
+     "offset": 34386383,
+     "old": "38",
+     "new": "30"
+    },
+    {
+     "feature": "sidebar",
+     "note": "panel: no left border line",
+     "offset": 34398238,
+     "old": "31",
+     "new": "30"
+    },
+    {
+     "feature": "sidebar",
+     "note": "panel: square top-left corner",
+     "offset": 34398301,
+     "old": "38",
+     "new": "30"
+    },
+    {
+     "feature": "sidebar",
+     "note": "row width 788 -> 860 (card view)",
+     "offset": 34436224,
+     "old": "14030000",
+     "new": "5c030000"
+    },
+    {
+     "feature": "sidebar",
+     "note": "row width 788 -> 860 (list view)",
+     "offset": 34436232,
+     "old": "14030000",
+     "new": "5c030000"
+    },
+    {
+     "feature": "account",
+     "note": "feature Login off (avatar button, login popup)",
+     "offset": 34850396,
+     "old": "03000000",
+     "new": "50000000"
+    },
+    {
+     "feature": "message-center",
+     "note": "feature MessageCenter off (title menu item)",
+     "offset": 34850400,
+     "old": "04000000",
+     "new": "50000000"
+    },
+    {
+     "feature": "game-boost",
+     "note": "feature UU off (Game Boost shortcut)",
+     "offset": 34850556,
+     "old": "2b000000",
+     "new": "50000000"
+    },
+    {
+     "feature": "game-zone",
+     "note": "feature GameTools off (Game Zone shortcut)",
+     "offset": 34850560,
+     "old": "2c000000",
+     "new": "50000000"
+    },
+    {
+     "feature": "remote",
+     "note": "feature UURemote off",
+     "offset": 34850564,
+     "old": "2d000000",
+     "new": "50000000"
+    }
+   ]
+  },
+  {
+   "path": "nx_device/15.0/shell/MuMuNxDevice.exe",
+   "size": 50938816,
+   "stock_sha256": "96c65fdf67be2fdc1b98f6587383ac6f66f1391b6fda2ed2b2483d7b95371995",
+   "pe": true,
+   "edits": [
+    {
+     "feature": "feedback",
+     "note": "VT error page: hide submit feedback",
+     "offset": 3474188,
+     "old": "488bd3498bceff15c8bbc702",
+     "new": "488bcb0f1f00ff15f0bcc702"
+    },
+    {
+     "feature": "feedback",
+     "note": "error page: hide submit feedback",
+     "offset": 3478184,
+     "old": "488bd3498bceff152cacc702",
+     "new": "488bcb0f1f00ff1554adc702"
+    },
+    {
+     "feature": "account",
+     "note": "startup page: no Remove Ads VIP button",
+     "offset": 3664288,
+     "old": "40",
+     "new": "c3"
+    },
+    {
+     "feature": "feedback",
+     "note": "VM feedback window never opens",
+     "offset": 3714560,
+     "old": "44",
+     "new": "c3"
+    },
+    {
+     "feature": "feedback",
+     "note": "feedback trigger no-op",
+     "offset": 3922416,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "remote",
+     "note": "menu: no Remote item",
+     "offset": 3969111,
+     "old": "4d8b8e58080000",
+     "new": "e98d0000006690"
+    },
+    {
+     "feature": "game-boost",
+     "note": "menu: no Game Boost item",
+     "offset": 3969285,
+     "old": "0f84ba050000",
+     "new": "e9bb05000090"
+    },
+    {
+     "feature": "feedback",
+     "note": "help menu: no Feedback item",
+     "offset": 3986919,
+     "old": "c685d014000000",
+     "new": "e93a0300006690"
+    },
+    {
+     "feature": "remote",
+     "note": "MuMu Remote trigger no-op",
+     "offset": 4275680,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "game-boost",
+     "note": "triggerUU no-op",
+     "offset": 4284416,
+     "old": "40",
+     "new": "c3"
+    },
+    {
+     "feature": "game-boost",
+     "note": "toolbar kUU off",
+     "offset": 4577380,
+     "old": "0ae34500",
+     "new": "43e24500"
+    },
+    {
+     "feature": "remote",
+     "note": "toolbar UU remote off 1",
+     "offset": 4577388,
+     "old": "e7e34500",
+     "new": "43e24500"
+    },
+    {
+     "feature": "remote",
+     "note": "toolbar UU remote off 2",
+     "offset": 4577452,
+     "old": "2be44500",
+     "new": "43e24500"
+    },
+    {
+     "feature": "remote",
+     "note": "toolbar kMuMuRemote off",
+     "offset": 4577488,
+     "old": "2be44500",
+     "new": "43e24500"
+    },
+    {
+     "feature": "game-boost",
+     "note": "boost state cannot re-add button",
+     "offset": 4595872,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "game-zone",
+     "note": "shortcut settings: no Game Zone row",
+     "offset": 10584906,
+     "old": "0f840d010000",
+     "new": "90e90d010000"
+    },
+    {
+     "feature": "location-fix",
+     "note": "default Vietnam latitude 2.0333 -> 21.0333 (Hanoi)",
+     "offset": 11515683,
+     "old": "48b84444444444440040",
+     "new": "48b88988888888083540"
+    },
+    {
+     "feature": "account",
+     "note": "token fetch stays silent",
+     "offset": 17926209,
+     "old": "0f8555010000",
+     "new": "660f1f440000"
+    },
+    {
+     "feature": "account",
+     "note": "getLoginCookies: no popup",
+     "offset": 17928008,
+     "old": "0f846d020000",
+     "new": "90e96d020000"
+    },
+    {
+     "feature": "account",
+     "note": "getLoginToken: no popup",
+     "offset": 17935242,
+     "old": "0f85b8000000",
+     "new": "660f1f440000"
+    },
+    {
+     "feature": "vip-theme",
+     "note": "Device ThemeMonitor::isMemberTheme_ always reads nxmain.is_member_theme",
+     "offset": 18354519,
+     "old": "7427",
+     "new": "eb27"
+    },
+    {
+     "feature": "account",
+     "note": "notifyAccountFlow no-op 2",
+     "offset": 22520736,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "account",
+     "note": "notifyAccountFlow no-op 1",
+     "offset": 22617696,
+     "old": "40",
+     "new": "c3"
+    },
+    {
+     "feature": "vip-theme",
+     "note": "Device: never overwrite nxmain.is_member_theme from account member status",
+     "offset": 29374192,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "account",
+     "note": "feature Login off",
+     "offset": 40601564,
+     "old": "03000000",
+     "new": "50000000"
+    },
+    {
+     "feature": "game-boost",
+     "note": "feature UU off (Game Boost)",
+     "offset": 40601724,
+     "old": "2b000000",
+     "new": "50000000"
+    },
+    {
+     "feature": "game-zone",
+     "note": "feature GameTools off (Game Zone menu, toolbar, hotkey, config fetch)",
+     "offset": 40601728,
+     "old": "2c000000",
+     "new": "50000000"
+    },
+    {
+     "feature": "remote",
+     "note": "feature UURemote off",
+     "offset": 40601732,
+     "old": "2d000000",
+     "new": "50000000"
+    }
+   ]
+  },
+  {
+   "path": "nx_device/15.0/shell/rcc/NxDeviceResource.rcc",
+   "size": 14610607,
+   "stock_sha256": "ce97af1ad23537efa81893630c54dcd4dfb67aadb75acaf34366e6db8e792363",
+   "pe": false,
+   "edits": [
+    {
+     "feature": "map-fix",
+     "note": "Virtual Location map: replace OpenStreetMap tiles, which block this app",
+     "offset": 13298002,
+     "old": "2f2f20e793a6e78987e59f9fe5908de5bf85e9a1bbe4b8a5e6a0bce794a82074696c652e6f70656e7374726565746d61702e6f7267efbc9a54696c6520557361676520506f6c69637920c2a73120e58e9fe696870d0a20202020202020202f2f20225573652065786163746c793a2068747470733a2f2f74696c652e6f70656e7374726565746d61702e6f72672f7b7a7d2f7b787d2f7b797d2e706e6722efbc8c0d0a20202020202020202f2f20e8808c204c6561666c657420e79a84207b737d20e9bb98e8aea4e5b195e5bc80e68890e5b7b2e5ba9fe5bc83e79a8420612f622f6320e5ad90e59f9fefbc8ce4bc9ae8a2abe68b86e68890e4b889e69da120544c5320e8bf9ee68ea5efbc8c0d0a20202020202020202f2f20e799bde799bde5ba9fe68e8920706f6c69637920c2a7332e3320e68ea8e88d90e79a8420485454502f3220e5a49ae8b7afe5a48de794a8e380820d0a20202020202020204c2e74696c654c61796572282768747470733a2f2f74696c652e6f70656e7374726565746d61702e6f72672f7b7a7d2f7b787d2f7b797d2e706e67272c207b0d0a2020202020202020202020206174747269627574696f6e3a2027c2a9203c6120687265663d2268747470733a2f2f7777772e6f70656e7374726565746d61702e6f72672f636f70797269676874223e4f70656e5374726565744d61703c2f613e20636f6e7472696275746f7273272c0d0a2020202020202020202020206d61785a6f6f6d3a2031390d0a20202020202020207d292e616464546f286d6170293b",
+     "new": "4c2e74696c654c61796572282768747470733a2f2f6d747b737d2e676f6f676c652e636f6d2f76742f6c7972733d6d26783d7b787d26793d7b797d267a3d7b7a7d272c207b0d0a202020202020202020202020737562646f6d61696e733a205b2730272c202731272c202732272c202733275d2c0d0a2020202020202020202020206174747269627574696f6e3a20274d6170206461746120c2a920476f6f676c65272c0d0a2020202020202020202020206d61785a6f6f6d3a2032300d0a20202020202020207d292e616464546f286d6170293b2020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020"
+    }
+   ]
+  }
+ ],
+ "remove": [
+  {
+   "feature": "remote",
+   "paths": [
+    "nx_main/MuMuPlayerRemoteBackend.exe",
+    "nx_main/MuMuPlayerRemoteHealthd.exe",
+    "nx_main/MuMuPlayerRemoteService.exe",
+    "nx_main/nemu-remote.dll",
+    "nx_main/remote-nemu-api.dll",
+    "nx_main/streamer.dll",
+    "nx_main/StreamerCodecDetector.exe"
+   ]
+  },
+  {
+   "feature": "updater",
+   "paths": [
+    "nx_main/MuMuNxUpdater.exe"
+   ]
+  },
+  {
+   "feature": "desktop-ads",
+   "paths": [
+    "nx_main/MuMuNxService.exe",
+    "nx_main/MuMuNxServiceCore.dll"
+   ]
+  },
+  {
+   "feature": "telemetry",
+   "paths": [
+    "nx_main/MuMuStatisticsReporter.exe"
+   ]
+  },
+  {
+   "feature": "wechat-games",
+   "paths": [
+    "nx_main/MuMuWechatMiniGame.exe"
+   ]
+  },
+  {
+   "feature": "manager-browser",
+   "paths": [
+    "nx_main/CefView"
+   ]
+  }
+ ],
+ "config": {
+  "paths": [
+   "configs/install_config.json",
+   "configs/main/install_config.json"
+  ],
+  "blank": [
+   "updater",
+   "crash_reporter",
+   "statistics_reporter",
+   "nx_updater",
+   "nx_crash_reporter",
+   "remote_backend",
+   "remote_service",
+   "remote_healthd",
+   "nx_service"
+  ]
+ },
+ "service": "MuMuPlayerRemoteService",
+ "vm_location": {
+  "glob": "vms/*/configs/customer_config.json",
+  "old": "2.0333333333333",
+  "new": "21.0333333333333",
+  "lon": "105.85"
+ }
+}

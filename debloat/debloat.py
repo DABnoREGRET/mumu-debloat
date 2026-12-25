@@ -1,0 +1,589 @@
+"""Reproducible MuMuPlayer debloat. Python 3.8+, standard library only.
+
+  debloat.py status  [--root DIR]     show what is stock / debloated, change nothing
+  debloat.py apply   [--root DIR]     debloat (safe to run again)
+  debloat.py restore [--root DIR]     put the stock files back
+
+The MuMu version is recognised by its files. Every edit is checked against the exact stock
+bytes first; if something does not fit, nothing is changed. Originals are kept in
+<root>\\debloat_backup\\<version>.
+"""
+import argparse, ctypes, glob, hashlib, json, os, re, stat, struct, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+WIN = os.name == 'nt'
+LEGACY = '6.8.9.0'     # the first debloat kept this version's originals directly in debloat_backup
+
+
+class Stop(Exception):
+    pass
+
+
+def sha(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def read(p):
+    with open(p, 'rb') as f:
+        return f.read()
+
+
+def writable(p):
+    """Clear the read-only flag; return whether it was set."""
+    ro = not os.stat(p).st_mode & stat.S_IWRITE
+    if ro:
+        os.chmod(p, stat.S_IREAD | stat.S_IWRITE)
+    return ro
+
+
+def write(p, data, readonly=None):
+    """Replace p atomically: a crash leaves either the old or the new file, never half of one."""
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    tmp = p + '.debloat-tmp'
+    if os.path.exists(tmp):
+        writable(tmp)
+    with open(tmp, 'wb') as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    if read(tmp) != data:
+        os.remove(tmp)
+        raise Stop('write check failed for %s (disk full?)' % p)
+    was = os.path.exists(p) and writable(p)
+    try:
+        os.replace(tmp, p)
+    except OSError as e:
+        os.remove(tmp)
+        if was:
+            os.chmod(p, stat.S_IREAD)
+        raise Stop('cannot replace %s: %s' % (p, e.strerror))
+    if was if readonly is None else readonly:
+        os.chmod(p, stat.S_IREAD)
+
+
+def move(src, dst):
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    ro = writable(src)
+    if os.path.exists(dst):     # same contents, checked by the caller
+        writable(dst)
+    try:
+        os.replace(src, dst)
+    except OSError as e:
+        raise Stop('cannot move %s: %s' % (src, e.strerror))
+    finally:
+        if ro:
+            os.chmod(dst if os.path.exists(dst) else src, stat.S_IREAD)
+
+
+def pe_checksum(d):
+    pe, = struct.unpack_from('<I', d, 60)
+    d[pe + 88:pe + 92] = bytes(4)
+    n = len(d) // 4
+    s = sum(memoryview(d)[:n * 4].cast('I')) + int.from_bytes(d[n * 4:], 'little')
+    s = sum((s >> 16 * i) & 0xffff for i in range(6))
+    while s >> 16:
+        s = (s & 0xffff) + (s >> 16)
+    d[pe + 88:pe + 92] = struct.pack('<I', s + len(d))
+
+
+class File:
+    """One edited file: works out which edits are applied and what stock looks like."""
+
+    def __init__(self, root, bks, spec):
+        self.spec, rel = spec, spec['path'].split('/')
+        self.path = os.path.join(root, *rel)
+        self.name = rel[-1]
+        self.backups = [os.path.join(b, *rel) for b in bks] + [os.path.join(b, self.name) for b in bks[1:]]
+        self.edits = [(e['offset'], bytes.fromhex(e['old']), bytes.fromhex(e['new']), e) for e in spec['edits']]
+        self.todo, self.done, self.bad = [], [], []
+        if not os.path.isfile(self.path):
+            self.data = None
+            return
+        self.data = read(self.path)
+        if len(self.data) != spec['size']:
+            self.bad = self.edits
+            return
+        for e in self.edits:
+            cur = self.data[e[0]:e[0] + len(e[1])]
+            (self.done if cur == e[2] else self.todo if cur == e[1] else self.bad).append(e)
+
+    def build(self, new):
+        d = bytearray(self.data)
+        for o, a, b, _ in self.edits:
+            d[o:o + len(a)] = b if new else a
+        if self.spec['pe']:
+            pe_checksum(d)
+        return bytes(d)
+
+    def saved(self):
+        """Stock bytes from a backup, if there is an exact one."""
+        for b in self.backups:
+            if os.path.isfile(b):
+                d = read(b)
+                if sha(d) == self.spec['stock_sha256']:
+                    return d
+
+    def stock(self):
+        """Stock bytes from a backup, or rebuilt by reversing our edits. None if neither is exact."""
+        d = self.saved()
+        if d:
+            return d
+        if self.data is not None and not self.bad:
+            d = self.build(False)
+            if sha(d) == self.spec['stock_sha256']:
+                return d
+
+    def extra(self):
+        """True when the file has changes that are not ours."""
+        return not self.bad and sha(self.build(False)) != self.spec['stock_sha256']
+
+
+def features(edits):
+    out = {}
+    for e in edits:
+        out[e[3]['feature']] = out.get(e[3]['feature'], 0) + 1
+    return ', '.join('%s %d' % kv for kv in sorted(out.items()))
+
+
+def find_root(arg):
+    c = [arg] if arg else []
+    if not arg and WIN:
+        import winreg
+        for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
+            for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+                try:
+                    with winreg.OpenKey(hive, r'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MuMuPlayerGlobal',
+                                        0, winreg.KEY_READ | view) as k:
+                        for name in ('InstallLocation', 'UninstallString', 'DisplayIcon'):
+                            try:
+                                v = winreg.QueryValueEx(k, name)[0].strip('" ')
+                            except OSError:
+                                continue
+                            while v and not os.path.isdir(os.path.join(v, 'nx_main')) and os.path.dirname(v) != v:
+                                v = os.path.dirname(v)
+                            c.append(v)
+                except OSError:
+                    pass
+    if not arg:
+        c += [r'H:\MuMuPlayer', r'C:\Program Files\Netease\MuMuPlayer']
+    for r in c:
+        if r and os.path.isdir(os.path.join(r, 'nx_main')) and os.path.isdir(os.path.join(r, 'nx_device')):
+            return os.path.abspath(r)
+    raise Stop('MuMuPlayer not found%s. Pass its folder with --root.' % (' in ' + arg if arg else ''))
+
+
+def load_profile(root, mode):
+    """Pick the profile whose files are the ones installed. The version in the config can be stale."""
+    have = [json.loads(read(p).decode('utf-8')) for p in sorted(glob.glob(os.path.join(HERE, 'profiles', '*.json')))]
+    for prof in have:
+        files = [File(root, [], f) for f in prof['files']]
+        programs = [f for f in files if f.spec['pe']]
+        known = [f for f in programs if f.data is not None and not f.bad]
+        # restore also works when a program is missing, but never when one is from another version
+        if known and all(f in known or (mode == 'restore' and f.data is None) for f in programs):
+            for f in files:
+                if mode != 'restore' and (f.data is None or f.bad):
+                    raise Stop('%s is %s. Nothing was changed.' % (f.path, 'missing' if f.data is None else 'not the stock file'))
+            return prof
+    raise Stop('the MuMuPlayer programs here are not a version this script knows (%s). Nothing was changed.'
+               % ', '.join(p['version'] for p in have))
+
+
+def running(root, ignore):
+    """Programs running from this folder. A MuMu program whose location Windows hides counts as well."""
+    if not WIN:
+        return []
+    r = subprocess.run(['tasklist', '/fo', 'csv', '/nh'], capture_output=True)
+    rows = re.findall(r'^"([^"]+)","(\d+)"', r.stdout.decode('ascii', 'replace'), re.M)
+    if not rows:
+        raise Stop('could not list the running programs, so it is not safe to continue')
+    k = ctypes.WinDLL('kernel32')
+    k.OpenProcess.restype = ctypes.c_void_p
+    k.OpenProcess.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32)
+    k.QueryFullProcessImageNameW.argtypes = (ctypes.c_void_p, ctypes.c_uint32, ctypes.c_wchar_p, ctypes.c_void_p)
+    k.CloseHandle.argtypes = (ctypes.c_void_p,)
+    pre, out = os.path.normcase(os.path.realpath(root)) + os.sep, set()
+    for name, pid in rows:
+        if name.lower() in ignore:
+            continue
+        path, n = ctypes.create_unicode_buffer(32768), ctypes.c_uint32(32768)
+        h = k.OpenProcess(0x1000, 0, int(pid))      # PROCESS_QUERY_LIMITED_INFORMATION
+        ok = h and k.QueryFullProcessImageNameW(h, 0, path, ctypes.byref(n))
+        if h:
+            k.CloseHandle(h)
+        if os.path.normcase(path.value).startswith(pre) if ok else name.lower().startswith(('mumu', 'nemu')):
+            out.add(name)
+    return sorted(out)
+
+
+# --- steps: each returns a list of lines to show, and changes things only when go is true.
+# bks lists the backup folders; the first is the one written to.
+
+def step_files(root, bks, prof, mode, go):
+    out = []
+    for spec in prof['files']:
+        f = File(root, bks, spec)
+        if mode == 'restore':
+            d = f.stock()
+            if d and f.data == d:
+                out.append('ok       %s is stock' % f.name)
+            elif f.bad:
+                out.append('WARNING  %s is from another version or damaged, left alone' % f.name)
+            elif d:
+                if go:
+                    write(f.path, d)
+                out.append('restore  %s' % f.name)
+            elif f.data is None:
+                out.append('WARNING  %s is missing and there is no backup of it' % f.name)
+            elif not f.done:
+                out.append('ok       %s: none of our edits (other changes in it were kept)' % f.name)
+            else:
+                if go:
+                    write(f.path, f.build(False))
+                out.append('restore  %s (our edits only; other changes in it were kept)' % f.name)
+            continue
+        extra = ' + changes made by something else, kept' if f.extra() else ''
+        if not f.todo:
+            out.append('ok       %s: all %d edits in place%s' % (f.name, len(f.edits), extra))
+            continue
+        if go:
+            if not f.saved():
+                d = f.stock()
+                keep = f.backups[0] + ('' if d else '.before-debloat')
+                if d or not os.path.exists(keep):
+                    write(keep, d or f.data, False)
+            write(f.path, f.build(True))
+        out.append('edit     %s: %s%s' % (f.name, features(f.todo), extra))
+    return out
+
+
+def walk(p):
+    if os.path.isdir(p):
+        for d, _, fs in os.walk(p):
+            for f in fs:
+                yield os.path.join(d, f)
+    elif os.path.isfile(p):
+        yield p
+
+
+def step_remove(root, bks, prof, mode, go):
+    out = []
+    for g in prof['remove']:
+        n = size = 0
+        for a, b in [(k, root) for k in bks] if mode == 'restore' else [(root, bks[0])]:
+            for src in [p for rel in g['paths'] for p in walk(os.path.join(a, *rel.split('/')))]:
+                dst = os.path.join(b, os.path.relpath(src, a))
+                if os.path.exists(dst) and read(dst) != read(src):
+                    if mode != 'restore':
+                        raise Stop('%s and its backup %s are different files. Move one of them away first. Nothing was changed.' % (src, dst))
+                    out.append('WARNING  %s is already there and differs from the backup, left alone' % dst)
+                    continue
+                n, size = n + 1, size + os.path.getsize(src)
+                if go:
+                    move(src, dst)
+        verb = 'restore' if mode == 'restore' else 'remove '
+        out.append('%s  %s: %d files, %d MB' % (verb, g['feature'], n, size >> 20) if n else
+                   'ok       %s: %s' % (g['feature'], 'nothing to put back' if mode == 'restore' else 'already gone'))
+    return out
+
+
+def step_config(root, bks, prof, mode, go):
+    """Blank the helper program names; remember only those values, so restore never rolls back the rest."""
+    out, state = [], os.path.join(bks[0], 'config.json')
+    kept = json.loads(read(state).decode('utf-8')) if os.path.isfile(state) else {}
+    for rel in prof['config']['paths']:
+        p = os.path.join(root, *rel.split('/'))
+        if not os.path.isfile(p):
+            continue
+        cur = read(p)
+        text = cur.decode('utf-8')
+        m = re.search(r'"exe_name"\s*:\s*\{[^{}]*\}', text)
+        if not m:
+            out.append('WARNING  %s: no exe_name section, left alone' % rel)
+            continue
+        old = kept.get(rel, {'values': {}, 'readonly': not os.stat(p).st_mode & stat.S_IWRITE})
+        block, now = m[0], json.loads('{%s}' % m[0])['exe_name']
+        for k in prof['config']['blank']:
+            if k not in now:
+                continue
+            if mode != 'restore' and now[k]:
+                old['values'][k] = now[k]
+            value = '' if mode != 'restore' else now[k] or old['values'].get(k, '')
+            block = re.sub(r'("%s"\s*:\s*)"[^"]*"' % k, lambda x: x[1] + json.dumps(value), block)
+        new = (text[:m.start()] + block + text[m.end():]).encode('utf-8')
+        json.loads(new.decode('utf-8-sig'))
+        if new == cur:
+            out.append('ok       %s: %s' % (rel, 'nothing to put back' if mode == 'restore' else 'helper programs already switched off'))
+            continue
+        if go and mode == 'restore':
+            write(p, new, old['readonly'])
+        elif go:
+            kept[rel] = old
+            write(state, json.dumps(kept, indent=1).encode('utf-8'), False)
+            write(p, new, True)     # read-only, so MuMu cannot switch them back on
+        out.append('restore  %s' % rel if mode == 'restore' else 'edit     %s: switch off updater, telemetry and remote helpers' % rel)
+    if go and mode == 'restore' and os.path.isfile(state):
+        os.remove(state)
+    return out
+
+
+def step_location(root, bks, prof, mode, go):
+    v, out = prof['vm_location'], []
+    if mode == 'restore':
+        return ['ok       VM default location: correction kept (the stock value is a typo)']
+    for p in glob.glob(os.path.join(glob.escape(root), *v['glob'].split('/'))):
+        t = read(p).decode('utf-8')
+        if not re.search(r'"default_location_longtitute"\s*:\s*"%s"' % re.escape(v['lon']), t):
+            continue
+        new, n = re.subn(r'("default_location_latitute"\s*:\s*)"%s"' % re.escape(v['old']), r'\g<1>"%s"' % v['new'], t)
+        if n:
+            if go:
+                write(p, new.encode('utf-8'))
+            out.append('edit     %s: default location 2.03 N -> 21.03 N (Hanoi)' % os.path.relpath(p, root))
+    return out
+
+
+def _iter_procs():
+    """Fast stdlib process enumeration via Toolhelp32; falls back to tasklist."""
+    if not WIN:
+        return []
+    k = ctypes.WinDLL('kernel32')
+
+    class PE32W(ctypes.Structure):
+        _fields_ = [
+            ('dwSize', ctypes.c_uint32),
+            ('cntUsage', ctypes.c_uint32),
+            ('th32ProcessID', ctypes.c_uint32),
+            ('th32DefaultHeapID', ctypes.c_size_t),
+            ('th32ModuleID', ctypes.c_uint32),
+            ('cntThreads', ctypes.c_uint32),
+            ('th32ParentProcessID', ctypes.c_uint32),
+            ('pcPriClassBase', ctypes.c_int32),
+            ('dwFlags', ctypes.c_uint32),
+            ('szExeFile', ctypes.c_wchar * 260),
+        ]
+
+    k.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+    k.CreateToolhelp32Snapshot.argtypes = (ctypes.c_uint32, ctypes.c_uint32)
+    k.Process32FirstW.argtypes = (ctypes.c_void_p, ctypes.POINTER(PE32W))
+    k.Process32NextW.argtypes = (ctypes.c_void_p, ctypes.POINTER(PE32W))
+    k.CloseHandle.argtypes = (ctypes.c_void_p,)
+    snap = k.CreateToolhelp32Snapshot(0x2, 0)
+    if snap and snap != ctypes.c_void_p(-1).value:
+        out, e = [], PE32W()
+        e.dwSize = ctypes.sizeof(PE32W)
+        try:
+            ok = k.Process32FirstW(snap, ctypes.byref(e))
+            while ok:
+                out.append((e.szExeFile, str(e.th32ProcessID)))
+                ok = k.Process32NextW(snap, ctypes.byref(e))
+        finally:
+            k.CloseHandle(snap)
+        return out
+    r = subprocess.run(['tasklist', '/fo', 'csv', '/nh'], capture_output=True)
+    return re.findall(r'^"([^"]+)","(\d+)"', r.stdout.decode('ascii', 'replace'), re.M)
+
+
+def step_service(root, bks, prof, mode, go):
+    if not WIN:
+        return []
+    import winreg
+    out = []
+    primary = list(prof.get('services') or ([prof['service']] if prof.get('service') else []))
+    names = list(primary)
+    for opt in ('MuMuPlayerRemoteHealthd',):
+        if opt not in names:
+            names.append(opt)
+    state = os.path.join(bks[0], 'service.json')
+    words = {2: 'auto', 3: 'demand', 4: 'disabled'}
+    kept = json.loads(read(state).decode('utf-8')) if os.path.isfile(state) else {}
+    if 'start' in kept and isinstance(kept['start'], int) and primary:
+        kept = {primary[0]: {'start': kept['start']}}
+
+    if mode != 'restore':
+        remote_names = {n.lower() for n in prof.get('remote_procs', (
+            'MuMuPlayerRemoteService.exe',
+            'MuMuPlayerRemoteBackend.exe',
+            'MuMuPlayerRemoteHealthd.exe',
+            'StreamerCodecDetector.exe',
+        ))}
+        k = ctypes.WinDLL('kernel32')
+        k.OpenProcess.restype = ctypes.c_void_p
+        k.OpenProcess.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32)
+        k.QueryFullProcessImageNameW.argtypes = (ctypes.c_void_p, ctypes.c_uint32, ctypes.c_wchar_p, ctypes.c_void_p)
+        k.CloseHandle.argtypes = (ctypes.c_void_p,)
+        pre = os.path.normcase(os.path.realpath(root)) + os.sep
+        found, foreign, need_admin = {}, set(), set()
+        for pname, pid in _iter_procs():
+            if pname.lower() not in remote_names:
+                continue
+            path, n = ctypes.create_unicode_buffer(32768), ctypes.c_uint32(32768)
+            h = k.OpenProcess(0x1000, 0, int(pid))
+            ok = h and k.QueryFullProcessImageNameW(h, 0, path, ctypes.byref(n))
+            if h:
+                k.CloseHandle(h)
+            if ok and not os.path.normcase(path.value).startswith(pre):
+                foreign.add(pname)
+                continue
+            if not ok:
+                need_admin.add(pname)
+            found.setdefault(pname, []).append(pid)
+        if not found:
+            out.append('ok       remote processes: none running')
+        else:
+            if need_admin and go is not None and not ctypes.windll.shell32.IsUserAnAdmin():
+                raise Stop('remote processes (%s) are running as administrator/system. Run this as administrator. Nothing was changed.'
+                           % ', '.join(sorted(need_admin)))
+            if go:
+                for name in names:
+                    subprocess.run(['sc.exe', 'stop', name], capture_output=True)
+            for pname in sorted(found):
+                pids = found[pname]
+                if go:
+                    if pname not in foreign:
+                        subprocess.run(['taskkill.exe', '/F', '/T', '/IM', pname], capture_output=True)
+                    else:
+                        for i in range(0, len(pids), 50):
+                            args = ['taskkill.exe', '/F', '/T']
+                            for pid in pids[i:i + 50]:
+                                args += ['/PID', pid]
+                            subprocess.run(args, capture_output=True)
+                out.append('kill     %s: %d running process(es)' % (pname, len(pids)))
+
+        for name in names:
+            try:
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'SYSTEM\CurrentControlSet\Services' + '\\' + name) as rk:
+                    start = winreg.QueryValueEx(rk, 'Start')[0]
+                    raw_image = winreg.QueryValueEx(rk, 'ImagePath')[0]
+                    image = os.path.expandvars(raw_image)
+                    try:
+                        display = winreg.QueryValueEx(rk, 'DisplayName')[0]
+                    except OSError:
+                        display = ''
+                    try:
+                        del_flag = winreg.QueryValueEx(rk, 'DeleteFlag')[0]
+                    except OSError:
+                        del_flag = 0
+            except OSError:
+                if name in primary:
+                    out.append('ok       Windows service %s: not installed' % name)
+                continue
+            if os.path.normcase(root) + os.sep not in os.path.normcase(image):
+                out.append('ok       Windows service %s belongs to another MuMu folder, left alone' % name)
+                continue
+            if del_flag == 1:
+                out.append('WARNING  Windows service %s: marked for deletion (completes after reboot or closing handles)' % name)
+                continue
+            if go is not None and not ctypes.windll.shell32.IsUserAnAdmin():
+                raise Stop('the Windows service %s has to be deleted too. Run this as administrator. Nothing was changed.' % name)
+            if go:
+                kept[name] = {'start': start, 'image': raw_image, 'display': display}
+                write(state, json.dumps(kept, indent=1).encode('utf-8'), False)
+                subprocess.run(['sc.exe', 'stop', name], capture_output=True)
+                r = subprocess.run(['sc.exe', 'delete', name], capture_output=True, text=True)
+                if r.returncode == 1072:
+                    out.append('WARNING  Windows service %s: marked for deletion (completes after reboot)' % name)
+                    continue
+                if r.returncode:
+                    out.append('WARNING  could not delete service %s: %s' % (name, (r.stdout + r.stderr).strip()))
+                    continue
+            out.append('service  %s: delete' % name)
+        return out
+
+    # restore mode
+    for name in list(kept):
+        info = kept[name] if isinstance(kept[name], dict) else {'start': kept[name]}
+        want = info.get('start', 3)
+        raw_image = info.get('image', '')
+        display = info.get('display', '')
+        exists = False
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'SYSTEM\CurrentControlSet\Services' + '\\' + name) as rk:
+                start = winreg.QueryValueEx(rk, 'Start')[0]
+                image = os.path.expandvars(winreg.QueryValueEx(rk, 'ImagePath')[0])
+                exists = True
+        except OSError:
+            pass
+        if exists:
+            if os.path.normcase(root) + os.sep not in os.path.normcase(image):
+                out.append('ok       Windows service %s belongs to another MuMu folder, left alone' % name)
+                continue
+            if start == want:
+                out.append('ok       Windows service %s: %s' % (name, words.get(start, start)))
+                continue
+            if go is not None and not ctypes.windll.shell32.IsUserAnAdmin():
+                raise Stop('the Windows service %s has to be changed too. Run this as administrator. Nothing was changed.' % name)
+            if go:
+                r = subprocess.run(['sc.exe', 'config', name, 'start=', words.get(want, 'demand')], capture_output=True, text=True)
+                if r.returncode:
+                    out.append('WARNING  could not change service %s: %s' % (name, (r.stdout + r.stderr).strip()))
+                    continue
+            out.append('service  %s: %s -> %s' % (name, words.get(start, start), words.get(want, want)))
+        elif raw_image:
+            if go is not None and not ctypes.windll.shell32.IsUserAnAdmin():
+                raise Stop('the Windows service %s has to be restored too. Run this as administrator. Nothing was changed.' % name)
+            if go:
+                cmd = ['sc.exe', 'create', name, 'binPath=', raw_image, 'start=', words.get(want, 'demand')]
+                if display:
+                    cmd += ['DisplayName=', display]
+                r = subprocess.run(cmd, capture_output=True, text=True)
+                if r.returncode:
+                    out.append('WARNING  could not restore service %s: %s' % (name, (r.stdout + r.stderr).strip()))
+                    continue
+            out.append('service  %s: restore' % name)
+    if go and os.path.isfile(state):
+        os.remove(state)
+    return out
+
+
+STEPS = (step_service, step_files, step_remove, step_config, step_location)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('mode', nargs='?', default='status', choices=('status', 'apply', 'restore'))
+    ap.add_argument('--root', help='MuMuPlayer folder (default: found from the registry)')
+    ap.add_argument('--untested', action='store_true', help='allow a version whose edits were checked but never run')
+    a = ap.parse_args()
+    root = find_root(a.root)
+    prof = load_profile(root, a.mode)
+    ver, top = prof['version'], os.path.join(root, 'debloat_backup')
+    bks = [os.path.join(top, ver)] + ([top] if ver == LEGACY else [])
+    print('MuMuPlayer %s in %s\n' % (ver, root))
+    if a.mode == 'status':
+        print('\n'.join(l for s in STEPS for l in s(root, bks, prof, 'status', None)))
+        if not prof['tested']:
+            print('\nThe %s edits were checked against its files but never run. apply needs --untested.' % ver)
+        return 0
+    if a.mode == 'apply' and not prof['tested'] and not a.untested:
+        raise Stop('the %s edits were checked against its files but never run. Add --untested to use them anyway.' % ver)
+    # helpers that get moved may keep running: Windows allows moving a running program
+    ignore = {os.path.basename(p).lower() for g in prof['remove'] for p in g['paths']} | {'adb.exe'}
+    busy = running(root, ignore)
+    if busy:
+        raise Stop('MuMuPlayer is running (%s). Close the VM, exit MuMu from the tray, then run this again.' % ', '.join(busy))
+    for s in STEPS:     # dry run of every step, so a problem in a late one stops us before the first change
+        s(root, bks, prof, a.mode, False)
+    warn = False
+    for s in STEPS:
+        for l in s(root, bks, prof, a.mode, True):
+            print(l)
+            warn |= l.startswith('WARNING')
+    left = [l for s in STEPS for l in s(root, bks, prof, a.mode, None) if not l.startswith(('ok', 'WARNING'))]
+    if left and not warn:
+        raise Stop('these are still not done:\n  ' + '\n  '.join(left))
+    print('\nDone%s.' % (', with the warnings above' if warn else ''))
+    return 0
+
+
+if __name__ == '__main__':
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors='replace')
+    try:
+        sys.exit(main())
+    except Stop as e:
+        print('\nSTOPPED: %s' % e, file=sys.stderr)
+    except PermissionError as e:
+        print('\nSTOPPED: no access to %s. Run this as administrator; what was already done is kept, '
+              'and running it again continues.' % e.filename, file=sys.stderr)
+    sys.exit(1)
