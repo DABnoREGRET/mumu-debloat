@@ -64,7 +64,7 @@ Order of operations:
 2. Kills any running `MuMuPlayerRemoteService.exe`, `MuMuPlayerRemoteBackend.exe`, `MuMuPlayerRemoteHealthd.exe`, and `StreamerCodecDetector.exe` processes.
 3. **Deletes** `MuMuPlayerRemoteService` via `sc.exe delete` (and optional `MuMuPlayerRemoteHealthd` if ever registered), saving metadata to `debloat_backup\<version>\service.json` for restore.
 4. Patches Manager (`MuMuNxMainCore.dll` / `MuMuNxMain.exe`), VM (`MuMuNxDevice.exe`), and `NxDeviceResource.rcc`.
-5. Moves remote, updater, desktop ads, telemetry, WeChat games, and the manager's `CefView` browser into `<MuMu>\debloat_backup\<version>\`.
+5. Moves remote, updater, desktop ads, telemetry, WeChat games, and both `CefView` browser directories (`nx_main/CefView` and `nx_device/15.0/shell/CefView`, ~229 MB) into `<MuMu>\debloat_backup\<version>\` (keeps `QCefView.dll` for static import).
 6. Blanks helper entries in `install_config.json` and marks it read-only.
 7. Fixes the default Vietnam latitude typo (`2.03°N` → `21.03°N` Hanoi) in VM `customer_config.json`.
 8. Disables MuMu & CEF application logging (`spdlog` file sinks, `CefCrashDiagnostics::configure`, and `MuMuManager.exe log off`).
@@ -109,7 +109,7 @@ Add `--root "D:\MuMuPlayer"` after any command if MuMuPlayer is not auto-detecte
 ## What Gets Changed
 
 - **Manager:** removes login/account prompts, avatar button, Remote Play, mobile app menu item, Feedback, Message Center, Game Boost/Zone shortcuts, and the left sidebar; widens VM rows (`788` → `860`).
-- **VM window:** removes Remote Control, Game Boost, Game Zone, Feedback, and login/purchase pop-ups. Lightning Boost (fast start) stays enabled. Skips post-boot CEF warmup and hooks the built-in **Virtual Location** button ([src/open_location.s](src/open_location.s)) to launch the standalone `location.bat` window instead of spawning `CefViewWing.exe`.
+- **VM window:** removes Remote Control, Game Boost, Game Zone, Feedback, and login/purchase pop-ups. Lightning Boost (fast start) stays enabled. Skips post-boot CEF warmup, removes `nx_device/15.0/shell/CefView` (~229 MB; keeps `QCefView.dll` for static import, so the Lua script editor / `BackWebQCefView` degrade cleanly), and hooks the built-in **Virtual Location** button ([src/open_location.s](src/open_location.s)) to launch the standalone `location.bat` window.
 - **Logging disabled (`nolog`):** disables `spdlog` file sinks (`file_helper::open`/`size`, `rotating_file_sink::sink_it_`/`flush_`) in both Manager and VM, disables `CefCrashDiagnostics::configure`, sets CEF `--log-severity=disable` without `--log-file`, and runs `MuMuManager.exe log off` on `apply` (`log on` on `restore`).
 - **VIP Theme toggle:** adds a **VIP Theme** switch in **Settings → General → Theme setting** (implemented via [src/vip_toggle.s](src/vip_toggle.s)); persists across Light/Dark switches and VM windows without overwriting `nxmain.is_member_theme`.
 - **Virtual Location fixes:** replaces blocked OpenStreetMap tile URLs with Google Maps raster tiles (`mt{s}.google.com/vt/lyrs=m`) in `NxDeviceResource.rcc`, and fixes default Hanoi latitude (`2.0333` → `21.0333`).

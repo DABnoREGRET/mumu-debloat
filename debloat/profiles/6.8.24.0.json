@@ -658,6 +658,12 @@
    "paths": [
     "nx_main/CefView"
    ]
+  },
+  {
+   "feature": "device-browser",
+   "paths": [
+    "nx_device/15.0/shell/CefView"
+   ]
   }
  ],
  "config": {
