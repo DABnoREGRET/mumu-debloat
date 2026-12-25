@@ -416,6 +416,27 @@
      "new": "90e90d010000"
     },
     {
+     "feature": "cef-nolog",
+     "note": "QCefConfig::setLogLevel(LOGSEVERITY_DISABLE)",
+     "offset": 10805193,
+     "old": "ba03000000",
+     "new": "ba63000000"
+    },
+    {
+     "feature": "cef-nolog",
+     "note": "CEF --log-severity=disable",
+     "offset": 10806168,
+     "old": "4c8d253da7ab0185c04c0f45e1",
+     "new": "4c8d25718cae01909090909090"
+    },
+    {
+     "feature": "cef-nolog",
+     "note": "CEF skip --log-file switch",
+     "offset": 10806316,
+     "old": "0f8488000000",
+     "new": "90e988000000"
+    },
+    {
      "feature": "location-fix",
      "note": "default Vietnam latitude 2.0333 -> 21.0333 (Hanoi)",
      "offset": 11410613,

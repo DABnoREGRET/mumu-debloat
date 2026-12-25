@@ -104,7 +104,7 @@ Add `--root "D:\MuMuPlayer"` after any command if MuMuPlayer is not auto-detecte
 ## What Gets Changed
 
 - **Manager:** removes login/account prompts, avatar button, Remote Play, mobile app menu item, Feedback, Message Center, Game Boost/Zone shortcuts, and the left sidebar; widens VM rows (`788` → `860`).
-- **VM window:** removes Remote Control, Game Boost, Game Zone, Feedback, and login/purchase pop-ups. Lightning Boost (fast start) stays enabled. Skips post-boot CEF warmup so `CefViewWing.exe` only starts on demand when Virtual Location (or another webview) is opened (stays running for that VM window until closed).
+- **VM window:** removes Remote Control, Game Boost, Game Zone, Feedback, and login/purchase pop-ups. Lightning Boost (fast start) stays enabled. Skips post-boot CEF warmup so `CefViewWing.exe` only starts on demand when Virtual Location (or another webview) is opened (stays running for that VM window until closed), and disables CEF file logging (`--log-severity=disable`, no `--log-file`).
 - **VIP Theme toggle:** adds a **VIP Theme** switch in **Settings → General → Theme setting** (implemented via [src/vip_toggle.s](src/vip_toggle.s)); persists across Light/Dark switches and VM windows without overwriting `nxmain.is_member_theme`.
 - **Virtual Location fixes:** replaces blocked OpenStreetMap tile URLs with Google Maps raster tiles (`mt{s}.google.com/vt/lyrs=m`) in `NxDeviceResource.rcc`, and fixes default Hanoi latitude (`2.0333` → `21.0333`).
 - **Remote service cleanup:** stops/kills lingering remote & healthd processes (including orphan `MuMuPlayerRemoteHealthd.exe` instances) and deletes `MuMuPlayerRemoteService`.
