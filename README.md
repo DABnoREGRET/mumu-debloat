@@ -97,6 +97,9 @@ debloat\kernelsu.bat              :: patch base system.vdi to KernelSU 3.3.2 (32
 debloat\kernelsu.bat status       :: show current KernelSU status in base image
 debloat\kernelsu.bat restore      :: restore system.vdi.ksu325.bak
 debloat\kernelsu.bat app          :: upgrade KernelSU Manager APK in running VMs
+
+debloat\location.bat              :: open standalone Virtual Location map window
+debloat\location.bat -v 0         :: pre-select VM index 0
 ```
 
 Add `--root "D:\MuMuPlayer"` after any command if MuMuPlayer is not auto-detected from the Windows registry.
@@ -107,6 +110,7 @@ Add `--root "D:\MuMuPlayer"` after any command if MuMuPlayer is not auto-detecte
 - **VM window:** removes Remote Control, Game Boost, Game Zone, Feedback, and login/purchase pop-ups. Lightning Boost (fast start) stays enabled. Skips post-boot CEF warmup so `CefViewWing.exe` only starts on demand when Virtual Location (or another webview) is opened (stays running for that VM window until closed), and disables CEF file logging (`--log-severity=disable`, no `--log-file`).
 - **VIP Theme toggle:** adds a **VIP Theme** switch in **Settings → General → Theme setting** (implemented via [src/vip_toggle.s](src/vip_toggle.s)); persists across Light/Dark switches and VM windows without overwriting `nxmain.is_member_theme`.
 - **Virtual Location fixes:** replaces blocked OpenStreetMap tile URLs with Google Maps raster tiles (`mt{s}.google.com/vt/lyrs=m`) in `NxDeviceResource.rcc`, and fixes default Hanoi latitude (`2.0333` → `21.0333`).
+- **Standalone Virtual Location window (`debloat\location.bat`):** opens a separate chromeless Edge/Chrome map picker using `MuMuManager.exe control tool location` (Google Maps/Satellite toggle, search, paste `lat, lon`, saved favorites, optional save-as-default). Closing the window frees 100% of its RAM with **zero** `CefViewWing.exe` processes spawned inside `MuMuNxDevice.exe`.
 - **Remote service cleanup:** stops/kills lingering remote & healthd processes (including orphan `MuMuPlayerRemoteHealthd.exe` instances) and deletes `MuMuPlayerRemoteService`.
 - **KernelSU 3.3.2 LKM:** replaces MuMu's built-in 3.2.5 (`32525`) with a custom-built `kernelsu.ko` LKM matching MuMu's kernel struct layout.
 
@@ -149,6 +153,7 @@ install_mumu.bat             Silent installer wrapper for MuMuPlayer 6.8.24.0
 debloat/
   debloat.bat / debloat.py   Service delete, process kill, binary/RCC patcher, file mover, config lock
   kernelsu.bat / kernelsu.py Dynamic VDI sector patcher & APK updater for KernelSU 3.3.2 LKM
+  location.bat / location.py Standalone Virtual Location map window (zero CefViewWing footprint)
   profiles/
     6.8.9.0.json             Exact byte-patch profile for 6.8.9.0
     6.8.24.0.json            Exact byte-patch profile for 6.8.24.0

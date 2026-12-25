@@ -12,6 +12,9 @@ Needs Python 3.8+ and MuMuPlayer closed (VM shut down + exited from tray).
   kernelsu.bat restore   restore system.vdi.ksu325.bak
   kernelsu.bat app       upgrade KernelSU Manager APK in running VMs
 
+  location.bat           open standalone Virtual Location map window (zero CefViewWing RAM)
+  location.bat -v 0      pre-select VM index 0
+
 Add  --root "D:\MuMuPlayer"  after any command if MuMu is not auto-detected.
 Run debloat.bat as Administrator to stop/kill remote processes and delete MuMuPlayerRemoteService.
 
