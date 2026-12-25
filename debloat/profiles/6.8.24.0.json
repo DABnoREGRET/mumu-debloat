@@ -367,6 +367,13 @@
      "new": "c3"
     },
     {
+     "feature": "lazy-cef",
+     "note": "skip post-boot CEF warmup (init on demand when webview opens)",
+     "offset": 4306548,
+     "old": "7411",
+     "new": "eb11"
+    },
+    {
      "feature": "game-boost",
      "note": "toolbar kUU off",
      "offset": 4577380,
