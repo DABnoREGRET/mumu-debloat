@@ -22,7 +22,37 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
-from debloat import Stop, find_root
+class Stop(Exception):
+    pass
+
+
+def find_root(arg=None):
+    c = [arg] if arg else []
+    if not arg:
+        here = os.path.dirname(os.path.abspath(__file__))
+        c.append(os.path.normpath(os.path.join(here, '..', '..', '..')))
+        if os.name == 'nt':
+            import winreg
+            for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
+                for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+                    try:
+                        with winreg.OpenKey(hive, r'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MuMuPlayerGlobal',
+                                            0, winreg.KEY_READ | view) as k:
+                            for name in ('InstallLocation', 'UninstallString', 'DisplayIcon'):
+                                try:
+                                    v = winreg.QueryValueEx(k, name)[0].strip('" ')
+                                except OSError:
+                                    continue
+                                while v and not os.path.isdir(os.path.join(v, 'nx_main')) and os.path.dirname(v) != v:
+                                    v = os.path.dirname(v)
+                                c.append(v)
+                    except OSError:
+                        pass
+        c += [r'H:\MuMuPlayer', r'C:\Program Files\Netease\MuMuPlayer']
+    for r in c:
+        if r and os.path.isdir(os.path.join(r, 'nx_main')) and os.path.isdir(os.path.join(r, 'nx_device')):
+            return os.path.abspath(r)
+    raise Stop('MuMuPlayer not found%s. Pass its folder with --root.' % (' in ' + arg if arg else ''))
 
 HTML = r"""<!doctype html>
 <html lang="en">
@@ -702,6 +732,12 @@ def main():
         proc = None
         try:
             if browser:
+                kw = {}
+                if os.name == 'nt':
+                    si = subprocess.STARTUPINFO()
+                    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                    si.wShowWindow = 1  # SW_SHOWNORMAL (in case launched via SW_HIDE)
+                    kw['startupinfo'] = si
                 proc = subprocess.Popen([
                     browser,
                     '--app=' + url,
@@ -710,7 +746,7 @@ def main():
                     '--no-first-run',
                     '--no-default-browser-check',
                     '--disable-extensions',
-                ])
+                ], **kw)
                 proc.wait()
             else:
                 webbrowser.open(url)

@@ -3,9 +3,9 @@ MuMuPlayer debloat & KernelSU quick reference
 See ..\README.md for the full fresh-PC walkthrough.
 Needs Python 3.8+ and MuMuPlayer closed (VM shut down + exited from tray).
 
-  debloat.bat            debloat + VIP Theme + delete MuMuPlayerRemoteService (safe to rerun)
+  debloat.bat            debloat + VIP Theme + nolog + Virtual Location hook + delete remote svc
   debloat.bat status     show state without changing anything
-  debloat.bat restore    restore stock files, configs, and deleted service
+  debloat.bat restore    restore stock files, configs, logs, and deleted service
 
   kernelsu.bat           patch base system.vdi to KernelSU 3.3.2 (32767) LKM
   kernelsu.bat status    show which KernelSU is in the base image

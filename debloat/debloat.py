@@ -324,6 +324,20 @@ def step_config(root, bks, prof, mode, go):
         out.append('restore  %s' % rel if mode == 'restore' else 'edit     %s: switch off updater, telemetry and remote helpers' % rel)
     if go and mode == 'restore' and os.path.isfile(state):
         os.remove(state)
+    mgr = os.path.join(root, 'nx_main', 'MuMuManager.exe')
+    if WIN and os.path.isfile(mgr):
+        if go:
+            act = 'on' if mode == 'restore' else 'off'
+            try:
+                r = subprocess.run([mgr, 'log', act], cwd=os.path.dirname(mgr), capture_output=True, timeout=15)
+                if r.returncode:
+                    out.append('WARNING  MuMuManager log %s exited %d' % (act, r.returncode))
+                else:
+                    out.append('ok       MuMuManager log: %s' % act)
+            except (OSError, subprocess.SubprocessError) as e:
+                out.append('WARNING  MuMuManager log %s failed: %s' % (act, e))
+        elif go is None and mode == 'status':
+            out.append('ok       MuMuManager log: switched off on apply, on on restore')
     return out
 
 
@@ -536,7 +550,36 @@ def step_service(root, bks, prof, mode, go):
     return out
 
 
-STEPS = (step_service, step_files, step_remove, step_config, step_location)
+def step_deploy(root, bks, prof, mode, go):
+    items = prof.get('deploy', [])
+    if not items:
+        return []
+    out = []
+    for it in items:
+        src = os.path.join(HERE, *it['src'].split('/'))
+        dst = os.path.join(root, *it['dst'].split('/'))
+        if mode == 'restore':
+            if os.path.isfile(dst):
+                if go:
+                    writable(dst)
+                    os.remove(dst)
+                out.append('remove   %s' % it['dst'])
+            else:
+                out.append('ok       %s: already removed' % it['dst'])
+            continue
+        if not os.path.isfile(src):
+            raise Stop('deploy source missing: %s' % src)
+        want = read(src)
+        if os.path.isfile(dst) and read(dst) == want:
+            out.append('ok       %s: up to date' % it['dst'])
+            continue
+        if go:
+            write(dst, want, False)
+        out.append('deploy   %s' % it['dst'])
+    return out
+
+
+STEPS = (step_service, step_files, step_remove, step_config, step_location, step_deploy)
 
 
 def main():

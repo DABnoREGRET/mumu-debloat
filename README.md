@@ -67,6 +67,8 @@ Order of operations:
 5. Moves remote, updater, desktop ads, telemetry, WeChat games, and the manager's `CefView` browser into `<MuMu>\debloat_backup\<version>\`.
 6. Blanks helper entries in `install_config.json` and marks it read-only.
 7. Fixes the default Vietnam latitude typo (`2.03°N` → `21.03°N` Hanoi) in VM `customer_config.json`.
+8. Disables MuMu & CEF application logging (`spdlog` file sinks, `CefCrashDiagnostics::configure`, and `MuMuManager.exe log off`).
+9. Deploys standalone `location.bat` + `location.py` into `nx_device\15.0\shell\` and hooks the built-in Virtual Location button to launch it.
 
 ### 6. Update KernelSU to v3.3.2 (LKM)
 
@@ -107,10 +109,11 @@ Add `--root "D:\MuMuPlayer"` after any command if MuMuPlayer is not auto-detecte
 ## What Gets Changed
 
 - **Manager:** removes login/account prompts, avatar button, Remote Play, mobile app menu item, Feedback, Message Center, Game Boost/Zone shortcuts, and the left sidebar; widens VM rows (`788` → `860`).
-- **VM window:** removes Remote Control, Game Boost, Game Zone, Feedback, and login/purchase pop-ups. Lightning Boost (fast start) stays enabled. Skips post-boot CEF warmup so `CefViewWing.exe` only starts on demand when Virtual Location (or another webview) is opened (stays running for that VM window until closed), and disables CEF file logging (`--log-severity=disable`, no `--log-file`).
+- **VM window:** removes Remote Control, Game Boost, Game Zone, Feedback, and login/purchase pop-ups. Lightning Boost (fast start) stays enabled. Skips post-boot CEF warmup and hooks the built-in **Virtual Location** button ([src/open_location.s](src/open_location.s)) to launch the standalone `location.bat` window instead of spawning `CefViewWing.exe`.
+- **Logging disabled (`nolog`):** disables `spdlog` file sinks (`file_helper::open`/`size`, `rotating_file_sink::sink_it_`/`flush_`) in both Manager and VM, disables `CefCrashDiagnostics::configure`, sets CEF `--log-severity=disable` without `--log-file`, and runs `MuMuManager.exe log off` on `apply` (`log on` on `restore`).
 - **VIP Theme toggle:** adds a **VIP Theme** switch in **Settings → General → Theme setting** (implemented via [src/vip_toggle.s](src/vip_toggle.s)); persists across Light/Dark switches and VM windows without overwriting `nxmain.is_member_theme`.
 - **Virtual Location fixes:** replaces blocked OpenStreetMap tile URLs with Google Maps raster tiles (`mt{s}.google.com/vt/lyrs=m`) in `NxDeviceResource.rcc`, and fixes default Hanoi latitude (`2.0333` → `21.0333`).
-- **Standalone Virtual Location window (`debloat\location.bat`):** opens a separate chromeless Edge/Chrome map picker using `MuMuManager.exe control tool location` (Google Maps/Satellite toggle, search, paste `lat, lon`, saved favorites, optional save-as-default). Closing the window frees 100% of its RAM with **zero** `CefViewWing.exe` processes spawned inside `MuMuNxDevice.exe`.
+- **Standalone Virtual Location window (`debloat\location.bat`):** deployed automatically into `nx_device\15.0\shell\` and launched by MuMu's built-in Virtual Location button (or directly via `debloat\location.bat`). Uses a separate chromeless Edge/Chrome map picker calling `MuMuManager.exe control tool location` (Google Maps/Satellite toggle, search, paste `lat, lon`, saved favorites, optional save-as-default). Closing the window frees 100% of its RAM with **zero** `CefViewWing.exe` processes spawned inside `MuMuNxDevice.exe`.
 - **Remote service cleanup:** stops/kills lingering remote & healthd processes (including orphan `MuMuPlayerRemoteHealthd.exe` instances) and deletes `MuMuPlayerRemoteService`.
 - **KernelSU 3.3.2 LKM:** replaces MuMu's built-in 3.2.5 (`32525`) with a custom-built `kernelsu.ko` LKM matching MuMu's kernel struct layout.
 
@@ -163,6 +166,7 @@ debloat/
   README.txt                 Short offline quick-reference
 src/
   vip_toggle.s               x86-64 assembly source for the Settings "VIP Theme" toggle cave
+  open_location.s            x86-64 assembly source for hooking Virtual Location to location.bat
 tests/
   tests.py                   Debloat scenario & crash-recovery test suite (14 tests)
   tests_ksu.py               KernelSU VDI patch & crash-recovery test suite (8 tests)

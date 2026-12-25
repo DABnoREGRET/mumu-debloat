@@ -184,6 +184,34 @@
      "new": "eb27"
     },
     {
+     "feature": "nolog",
+     "note": "spdlog rotating_file_sink::flush_ no-op",
+     "offset": 11855360,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "nolog",
+     "note": "spdlog file_helper::open no-op",
+     "offset": 11911392,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "nolog",
+     "note": "spdlog rotating_file_sink::sink_it_ no-op",
+     "offset": 11932208,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "nolog",
+     "note": "spdlog file_helper::size returns 0",
+     "offset": 11933840,
+     "old": "405348",
+     "new": "31c0c3"
+    },
+    {
      "feature": "feedback",
      "note": "ignore VM feedback request",
      "offset": 16593448,
@@ -353,6 +381,13 @@
      "new": "e9340300006690"
     },
     {
+     "feature": "location-btn",
+     "note": "openVirtualLocationWindow: jump to standalone location.bat cave",
+     "offset": 4121552,
+     "old": "4055535657",
+     "new": "e92b530e02"
+    },
+    {
      "feature": "remote",
      "note": "MuMu Remote trigger no-op",
      "offset": 4202864,
@@ -437,11 +472,46 @@
      "new": "90e988000000"
     },
     {
+     "feature": "nolog",
+     "note": "CefCrashDiagnostics::configure no-op",
+     "offset": 10874960,
+     "old": "48",
+     "new": "c3"
+    },
+    {
      "feature": "location-fix",
      "note": "default Vietnam latitude 2.0333 -> 21.0333 (Hanoi)",
      "offset": 11410613,
      "old": "4444444444440040",
      "new": "8988888888083540"
+    },
+    {
+     "feature": "nolog",
+     "note": "spdlog rotating_file_sink::flush_ no-op",
+     "offset": 13737824,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "nolog",
+     "note": "spdlog file_helper::open no-op",
+     "offset": 13795312,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "nolog",
+     "note": "spdlog rotating_file_sink::sink_it_ no-op",
+     "offset": 13816128,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "nolog",
+     "note": "spdlog file_helper::size returns 0",
+     "offset": 13817760,
+     "old": "405348",
+     "new": "31c0c3"
     },
     {
      "feature": "account",
@@ -491,6 +561,13 @@
      "offset": 28650672,
      "old": "48",
      "new": "c3"
+    },
+    {
+     "feature": "location-btn",
+     "note": "launch location.bat via ShellExecuteW(SW_HIDE) cave",
+     "offset": 38614784,
+     "old": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "new": "4881ec6802000031c9488d54243041b804010000ff15e6249d0085c074703d0401000073694189c04c8d4c243041ffc8785c6643833c415c75f34f8d4c41024c8d155a000000498b02498901498b420849894108498b42104989411066418b4218664189411831c9488d15270000004c8d4424304531c948c744242000000000c744242800000000ff1592b69d004881c468020000c36f00700065006e0000006c006f0063006100740069006f006e002e006200610074000000"
     },
     {
      "feature": "account",
@@ -605,5 +682,15 @@
   "old": "2.0333333333333",
   "new": "21.0333333333333",
   "lon": "105.85"
- }
+ },
+ "deploy": [
+  {
+   "src": "location.bat",
+   "dst": "nx_device/15.0/shell/location.bat"
+  },
+  {
+   "src": "location.py",
+   "dst": "nx_device/15.0/shell/location.py"
+  }
+ ]
 }
