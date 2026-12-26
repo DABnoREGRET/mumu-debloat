@@ -185,22 +185,22 @@
     },
     {
      "feature": "anti-tamper",
-     "note": "signature integrity watcher1 no-op (prevents CPU burn and input filters)",
-     "offset": 11407008,
+     "note": "AntiTamper::start1 no-op (never start WinVerifyTrust watcher thread)",
+     "offset": 11438032,
      "old": "48",
      "new": "c3"
     },
     {
      "feature": "anti-tamper",
-     "note": "periodic integrity watcher2 no-op",
-     "offset": 11408016,
+     "note": "AntiTamper::start2 no-op (never start anti-debug watcher thread)",
+     "offset": 11438080,
      "old": "48",
      "new": "c3"
     },
     {
      "feature": "anti-tamper",
-     "note": "11-thread CPU-burn penalty spawner no-op",
-     "offset": 11411808,
+     "note": "AntiTamper::start3 no-op (never start VIP/errorCount watcher thread)",
+     "offset": 11438128,
      "old": "48",
      "new": "c3"
     },
@@ -248,8 +248,15 @@
     },
     {
      "feature": "anti-tamper",
-     "note": "anti-tamper payload dispatcher no-op",
+     "note": "AntiTamper::dispatchPenalty no-op",
      "offset": 19480144,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiDebug::start no-op",
+     "offset": 19498016,
      "old": "48",
      "new": "c3"
     },
@@ -515,22 +522,22 @@
     },
     {
      "feature": "anti-tamper",
-     "note": "signature integrity watcher1 no-op (prevents CPU burn and input filters)",
-     "offset": 13269520,
+     "note": "AntiTamper::start1 no-op (never start WinVerifyTrust watcher thread)",
+     "offset": 13310544,
      "old": "48",
      "new": "c3"
     },
     {
      "feature": "anti-tamper",
-     "note": "periodic integrity watcher2 no-op",
-     "offset": 13271168,
+     "note": "AntiTamper::start2 no-op (never start anti-debug watcher thread)",
+     "offset": 13310592,
      "old": "48",
      "new": "c3"
     },
     {
      "feature": "anti-tamper",
-     "note": "11-thread CPU-burn penalty spawner no-op",
-     "offset": 13275200,
+     "note": "AntiTamper::start3 no-op (never start VIP/errorCount watcher thread)",
+     "offset": 13310640,
      "old": "48",
      "new": "c3"
     },
@@ -606,8 +613,15 @@
     },
     {
      "feature": "anti-tamper",
-     "note": "anti-tamper payload dispatcher no-op",
+     "note": "AntiTamper::dispatchPenalty no-op",
      "offset": 24289408,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiDebug::start no-op",
+     "offset": 24306608,
      "old": "48",
      "new": "c3"
     },
