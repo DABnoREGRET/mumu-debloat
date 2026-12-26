@@ -184,6 +184,27 @@
      "new": "eb27"
     },
     {
+     "feature": "anti-tamper",
+     "note": "signature integrity watcher1 no-op (prevents CPU burn and input filters)",
+     "offset": 11407008,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "periodic integrity watcher2 no-op",
+     "offset": 11408016,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "11-thread CPU-burn penalty spawner no-op",
+     "offset": 11411808,
+     "old": "48",
+     "new": "c3"
+    },
+    {
      "feature": "nolog",
      "note": "spdlog rotating_file_sink::flush_ no-op",
      "offset": 11855360,
@@ -222,6 +243,13 @@
      "feature": "vip-theme",
      "note": "never overwrite nxmain.is_member_theme from account member status",
      "offset": 18347264,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "anti-tamper payload dispatcher no-op",
+     "offset": 19480144,
      "old": "48",
      "new": "c3"
     },
@@ -486,6 +514,27 @@
      "new": "8988888888083540"
     },
     {
+     "feature": "anti-tamper",
+     "note": "signature integrity watcher1 no-op (prevents CPU burn and input filters)",
+     "offset": 13269520,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "periodic integrity watcher2 no-op",
+     "offset": 13271168,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "11-thread CPU-burn penalty spawner no-op",
+     "offset": 13275200,
+     "old": "48",
+     "new": "c3"
+    },
+    {
      "feature": "nolog",
      "note": "spdlog rotating_file_sink::flush_ no-op",
      "offset": 13737824,
@@ -553,6 +602,13 @@
      "note": "notifyAccountFlow no-op 1",
      "offset": 22163440,
      "old": "40",
+     "new": "c3"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "anti-tamper payload dispatcher no-op",
+     "offset": 24289408,
+     "old": "48",
      "new": "c3"
     },
     {
