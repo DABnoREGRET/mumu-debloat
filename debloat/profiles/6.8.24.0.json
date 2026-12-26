@@ -439,8 +439,8 @@
      "feature": "about-credit",
      "note": "about_credit cave: Modded by The Bay Habour Dabber QLabel",
      "offset": 34284544,
-     "old": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-     "new": "53564883ec484889ceff15a93b8600b930000000e81a25f5fd4885c00f84960000004889c34889d931d24531c0ff15353b8600488d4c2420488d158000000041b81f000000ff152df385004889d9488d542420ff15df3a8600488d4c2420ff1504f485004889d9ba84000000ff15d63a8600488d4c2420488d156100000041b834000000ff15eef285004889d9488d542420ff15b8228600488d4c2420ff15c5f385004889f14889da4531c041b904000000ff15f83a86004883c4485e5bc34d6f646465642062792054686520426179204861626f75722044616262657200636f6c6f723a233838383838383b666f6e742d73697a653a313270783b6261636b67726f756e643a7472616e73706172656e743b00"
+     "old": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "new": "53564883ec384889ceff15a93b8600b930000000e81a25f5fd4885c00f84940000004889c34889d931d24531c0ff15353b8600488d0d83000000ba1f000000ff1533f3850048894424204889d9488d542420ff15e03a8600488d4c2420ff1505f485004889d9ba84000000ff15d73a8600488d0d65000000ba34000000ff15f5f2850048894424204889d9488d542420ff15ba228600488d4c2420ff15c7f385004889f14889da4531c041b904000000ff15fa3a86004883c4385e5bc34d6f646465642062792054686520426179204861626f75722044616262657200636f6c6f723a233838383838383b666f6e742d73697a653a313270783b6261636b67726f756e643a7472616e73706172656e743b00"
     },
     {
      "feature": "sidebar",
@@ -584,11 +584,32 @@
      "new": "e9bb05000090"
     },
     {
+     "feature": "help-menu",
+     "note": "main menu: skip Help center submenu, add Problem diagnosis directly to mainMenu",
+     "offset": 3984272,
+     "old": "c7442420ffffffff4533c94c",
+     "new": "498b9e58080000e9f6060000"
+    },
+    {
      "feature": "feedback",
      "note": "help menu: no Feedback item",
      "offset": 3986919,
      "old": "c685d014000000",
      "new": "e93a0300006690"
+    },
+    {
+     "feature": "help-menu",
+     "note": "main menu: skip attachSubMenu for removed Help center",
+     "offset": 3987750,
+     "old": "4c8bc3",
+     "new": "eb1090"
+    },
+    {
+     "feature": "help-menu",
+     "note": "main menu: skip dtor for skipped Help center item",
+     "offset": 3988802,
+     "old": "488d8dd8060000",
+     "new": "eb250f1f440000"
     },
     {
      "feature": "location-btn",
@@ -972,8 +993,8 @@
      "feature": "about-credit",
      "note": "about_credit cave: Modded by The Bay Habour Dabber QLabel",
      "offset": 39539712,
-     "old": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-     "new": "53564883ec484889ceff15d96aa100b930000000e889fea4fd4885c00f84960000004889c34889d931d24531c0ff151d6aa100488d4c2420488d158000000041b81f000000ff15ed0aa1004889d9488d542420ff151f72a100488d4c2420ff156c2ea1004889d9ba84000000ff15ce69a100488d4c2420488d156100000041b834000000ff15ae0aa1004889d9488d542420ff15c86ba100488d4c2420ff152d2ea1004889f14889da4531c041b904000000ff15286aa1004883c4485e5bc34d6f646465642062792054686520426179204861626f75722044616262657200636f6c6f723a233838383838383b666f6e742d73697a653a313270783b6261636b67726f756e643a7472616e73706172656e743b00"
+     "old": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "new": "53564883ec384889ceff15d96aa100b930000000e889fea4fd4885c00f84940000004889c34889d931d24531c0ff151d6aa100488d0d83000000ba1f000000ff15f30aa10048894424204889d9488d542420ff152072a100488d4c2420ff156d2ea1004889d9ba84000000ff15cf69a100488d0d65000000ba34000000ff15b50aa10048894424204889d9488d542420ff15ca6ba100488d4c2420ff152f2ea1004889f14889da4531c041b904000000ff152a6aa1004883c4385e5bc34d6f646465642062792054686520426179204861626f75722044616262657200636f6c6f723a233838383838383b666f6e742d73697a653a313270783b6261636b67726f756e643a7472616e73706172656e743b00"
     },
     {
      "feature": "account",

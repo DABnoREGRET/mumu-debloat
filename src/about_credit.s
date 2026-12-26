@@ -5,7 +5,7 @@
 _start:
     push    rbx
     push    rsi
-    sub     rsp, 0x48
+    sub     rsp, 0x38
     mov     rsi, rcx
     call    qword ptr [rip + IAT_ADD_SPACER]
 
@@ -20,10 +20,10 @@ _start:
     xor     r8d, r8d
     call    qword ptr [rip + IAT_QLABEL_CTOR0]
 
-    lea     rcx, [rsp + 0x20]
-    lea     rdx, [rip + .L_text]
-    mov     r8d, 31
+    lea     rcx, [rip + .L_text]
+    mov     edx, 31
     call    qword ptr [rip + IAT_QSTR_FROMASCII]
+    mov     qword ptr [rsp + 0x20], rax
 
     mov     rcx, rbx
     lea     rdx, [rsp + 0x20]
@@ -36,10 +36,10 @@ _start:
     mov     edx, 0x84
     call    qword ptr [rip + IAT_QLABEL_SETALIGN]
 
-    lea     rcx, [rsp + 0x20]
-    lea     rdx, [rip + .L_qss]
-    mov     r8d, 52
+    lea     rcx, [rip + .L_qss]
+    mov     edx, 52
     call    qword ptr [rip + IAT_QSTR_FROMASCII]
+    mov     qword ptr [rsp + 0x20], rax
 
     mov     rcx, rbx
     lea     rdx, [rsp + 0x20]
@@ -55,7 +55,7 @@ _start:
     call    qword ptr [rip + IAT_ADD_WIDGET]
 
 .L_done:
-    add     rsp, 0x48
+    add     rsp, 0x38
     pop     rsi
     pop     rbx
     ret
