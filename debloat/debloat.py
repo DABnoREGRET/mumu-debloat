@@ -627,6 +627,35 @@ def step_deploy(root, bks, prof, mode, go, purge=False):
     for it in items:
         src = os.path.join(HERE, *it['src'].split('/'))
         dst = os.path.join(root, *it['dst'].split('/'))
+        if it.get('backup'):
+            bk_paths = [os.path.join(b, *it['dst'].split('/')) for b in bks]
+            if mode == 'restore':
+                bk = next((b for b in bk_paths if os.path.isfile(b)), None)
+                if bk:
+                    orig = read(bk)
+                    if os.path.isfile(dst) and read(dst) == orig:
+                        out.append('ok       %s is stock' % it['dst'])
+                    else:
+                        if go:
+                            write(dst, orig)
+                        out.append('restore  %s' % it['dst'])
+                elif os.path.isfile(dst) and os.path.isfile(src) and read(dst) == read(src):
+                    out.append('WARNING  %s has no backup, left as stub' % it['dst'])
+                else:
+                    out.append('ok       %s: already stock' % it['dst'])
+                continue
+            if not os.path.isfile(src):
+                raise Stop('deploy source missing: %s' % src)
+            want = read(src)
+            if os.path.isfile(dst) and read(dst) == want:
+                out.append('ok       %s: up to date' % it['dst'])
+                continue
+            if go:
+                if not purge and os.path.isfile(dst) and not any(os.path.isfile(b) for b in bk_paths):
+                    write(bk_paths[0], read(dst), False)
+                write(dst, want, False)
+            out.append('replace  %s (stub)' % it['dst'])
+            continue
         if mode == 'restore':
             if os.path.isfile(dst):
                 if go:

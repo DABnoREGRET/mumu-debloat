@@ -2,7 +2,7 @@
 import sys,os,json,struct,hashlib,shutil,stat,subprocess,io,contextlib,time
 KIT,W=map(os.path.abspath,sys.argv[1:3]); sys.dont_write_bytecode=True; sys.path.insert(0,KIT); import debloat as D
 mk=os.path.join(W,'kit'); os.makedirs(os.path.join(mk,'profiles'),exist_ok=True)
-for f in('debloat.py','debloat.bat','location.bat','location.py'): shutil.copy(os.path.join(KIT,f),mk)
+for f in('debloat.py','debloat.bat','location.bat','location.py','sentry_stub.dll'): shutil.copy(os.path.join(KIT,f),mk)
 real=json.load(open(os.path.join(KIT,'profiles','6.8.9.0.json'),encoding='utf-8'))
 H=lambda b:hashlib.sha256(b).hexdigest(); PING=open(r'C:\Windows\System32\PING.EXE','rb').read()
 def pe(seed,n):
@@ -19,6 +19,8 @@ for ver,seed in(('6.8.9.0',1),('6.8.24.0',2)):
     c=('{\r\n\t"product": {"version": "%s"},\r\n\t"exe_name": %s\r\n}'%(ver,json.dumps(names,indent=2).replace('\n','\r\n'))).encode()
     for r in p['config']['paths']: S[r]=(b'\xef\xbb\xbf' if 'main' in r else b'')+c
     S['nx_main/keep.txt']=b'keep'; S['nx_main/tool.exe']=PING
+    S['nx_main/sentry.dll']=b'stock sentry main %d'%seed
+    S['nx_device/15.0/shell/sentry.dll']=b'stock sentry dev %d'%seed
     STOCK[ver]=S; json.dump(p,open(os.path.join(mk,'profiles',ver+'.json'),'w'))
 D.HERE=mk; D.running=lambda *a:[]   # the subprocess tests below use the real check
 A,B='6.8.9.0','6.8.24.0'
