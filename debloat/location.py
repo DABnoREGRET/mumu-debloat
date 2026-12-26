@@ -60,8 +60,8 @@ HTML = r"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MuMu Virtual Location</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-      onerror="this.onerror=null;this.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css'">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css"
+      onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css'">
 <style>
   :root {
     --bg: #12141a; --panel: #1a1d26; --panel2: #232733; --border: #2f3545;
@@ -124,8 +124,8 @@ HTML = r"""<!doctype html>
   .addr { padding: 4px 10px; background: var(--panel); border-top: 1px solid var(--border);
     font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sidebar.hidden { display: none; }
-  .leaflet-control-attribution { font-size: 10px !important; background: rgba(18,20,26,.75) !important; color: #b6bdcf !important; }
-  .leaflet-control-attribution a { color: #8ab4f8 !important; }
+  .maplibregl-ctrl-attrib { font-size: 10px !important; background: rgba(18,20,26,.75) !important; color: #b6bdcf !important; }
+  .maplibregl-ctrl-attrib a { color: #8ab4f8 !important; }
 </style>
 </head>
 <body>
@@ -165,19 +165,33 @@ HTML = r"""<!doctype html>
 <script>
 (function() {
   var s = document.createElement('script');
-  s.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+  s.src = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js';
   s.onload = init;
   s.onerror = function() {
     var s2 = document.createElement('script');
-    s2.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js';
+    s2.src = 'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js';
     s2.onload = init;
-    s2.onerror = function() { setStatus('Failed to load Leaflet map library (offline?)', 'err'); };
+    s2.onerror = function() { setStatus('Failed to load MapLibre GL map library (offline?)', 'err'); };
     document.head.appendChild(s2);
   };
   document.head.appendChild(s);
 })();
 
-var map, marker, roadLayer, satLayer;
+var STYLE_ROAD = 'https://tiles.openfreemap.org/styles/liberty';
+var STYLE_SAT = {
+  version: 8,
+  sources: {
+    esri: {
+      type: 'raster',
+      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+      tileSize: 256,
+      maxzoom: 19,
+      attribution: 'Tiles &copy; Esri'
+    }
+  },
+  layers: [{id: 'esri-sat', type: 'raster', source: 'esri'}]
+};
+var map, marker, currentStyle = 'road';
 var vms = [], saved = [], currentAddr = '', initialVm = __INIT_VM__;
 
 function $(id) { return document.getElementById(id); }
@@ -204,15 +218,17 @@ function setPoint(lat, lon, pan, doRev) {
   $('lonIn').value = fmt(lon);
   if (map) {
     if (!marker) {
-      marker = L.marker([lat, lon], {draggable: true}).addTo(map);
+      marker = new maplibregl.Marker({draggable: true, color: '#3b82f6'})
+        .setLngLat([lon, lat])
+        .addTo(map);
       marker.on('dragend', function() {
-        var p = marker.getLatLng();
+        var p = marker.getLngLat();
         setPoint(p.lat, p.lng, false, true);
       });
     } else {
-      marker.setLatLng([lat, lon]);
+      marker.setLngLat([lon, lat]);
     }
-    if (pan) map.setView([lat, lon], Math.max(map.getZoom(), 14));
+    if (pan) map.jumpTo({center: [lon, lat], zoom: Math.max(map.getZoom(), 14)});
   }
   if (doRev) reverseGeocode(lat, lon);
 }
@@ -364,31 +380,30 @@ function loadVms(pickInitial) {
 }
 
 function init() {
-  roadLayer = L.tileLayer('https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
-    subdomains: ['0', '1', '2', '3'], attribution: 'Map data &copy; Google', maxZoom: 20
+  map = new maplibregl.Map({
+    container: 'map',
+    style: STYLE_ROAD,
+    center: [105.85, 21.033333],
+    zoom: 13
   });
-  satLayer = L.tileLayer('https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
-    subdomains: ['0', '1', '2', '3'], attribution: 'Map data &copy; Google', maxZoom: 20
-  });
-  map = L.map('map', {layers: [roadLayer]}).setView([21.033333, 105.85], 13);
-  map.zoomControl.setPosition('topright');
+  map.addControl(new maplibregl.NavigationControl({showCompass: false}), 'top-right');
   map.on('click', function(ev) {
     $('results').classList.remove('open');
-    setPoint(ev.latlng.lat, ev.latlng.lng, false, true);
+    setPoint(ev.lngLat.lat, ev.lngLat.lng, false, true);
   });
 
   $('layerRoad').onclick = function() {
-    if (!map.hasLayer(roadLayer)) { map.removeLayer(satLayer); map.addLayer(roadLayer); }
+    if (currentStyle !== 'road') { currentStyle = 'road'; map.setStyle(STYLE_ROAD); }
     $('layerRoad').classList.add('active'); $('layerSat').classList.remove('active');
   };
   $('layerSat').onclick = function() {
-    if (!map.hasLayer(satLayer)) { map.removeLayer(roadLayer); map.addLayer(satLayer); }
+    if (currentStyle !== 'sat') { currentStyle = 'sat'; map.setStyle(STYLE_SAT); }
     $('layerSat').classList.add('active'); $('layerRoad').classList.remove('active');
   };
   $('favToggle').onclick = function() {
     $('sidebar').classList.toggle('hidden');
     $('favToggle').classList.toggle('active');
-    setTimeout(function() { map.invalidateSize(); }, 50);
+    setTimeout(function() { map.resize(); }, 50);
   };
   $('refreshBtn').onclick = function() { loadVms(false); };
   $('searchBtn').onclick = doSearch;

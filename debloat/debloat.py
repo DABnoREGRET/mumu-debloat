@@ -421,7 +421,7 @@ def step_location(root, bks, prof, mode, go, purge=False):
         if n:
             if go:
                 write(p, new.encode('utf-8'))
-            out.append('edit     %s: default location 2.03 N -> 21.03 N (Hanoi)' % os.path.relpath(p, root))
+            out.append('edit     %s: default location coordinate fix' % os.path.relpath(p, root))
     return out
 
 

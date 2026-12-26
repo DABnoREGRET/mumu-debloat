@@ -64,12 +64,11 @@ Order of operations:
 1. Stops `MuMuPlayerRemoteService`.
 2. Kills any running `MuMuPlayerRemoteService.exe`, `MuMuPlayerRemoteBackend.exe`, `MuMuPlayerRemoteHealthd.exe`, and `StreamerCodecDetector.exe` processes.
 3. **Deletes** `MuMuPlayerRemoteService` via `sc.exe delete` (and optional `MuMuPlayerRemoteHealthd` if ever registered), saving metadata to `debloat_backup\<version>\service.json` for restore.
-4. Patches Manager (`MuMuNxMainCore.dll` / `MuMuNxMain.exe`), VM (`MuMuNxDevice.exe`), and `NxDeviceResource.rcc`.
+4. Patches Manager (`MuMuNxMainCore.dll` / `MuMuNxMain.exe`) and VM (`MuMuNxDevice.exe`).
 5. Moves remote, updater, desktop ads, telemetry, WeChat games, and both `CefView` browser directories (`nx_main/CefView` and `nx_device/15.0/shell/CefView`, ~229 MB) into `<MuMu>\debloat_backup\<version>\` (keeps `QCefView.dll` for static import).
 6. Blanks helper entries in `install_config.json` and marks it read-only.
-7. Fixes the default Vietnam latitude typo (`2.03°N` → `21.03°N` Hanoi) in VM `customer_config.json`.
-8. Disables MuMu & CEF application logging (`spdlog` file sinks, `CefCrashDiagnostics::configure`, and `MuMuManager.exe log off`).
-9. Deploys standalone `location.bat` + `location.py` into `nx_device\15.0\shell\` and hooks the built-in Virtual Location button to launch it.
+7. Disables MuMu & CEF application logging (`spdlog` file sinks, `CefCrashDiagnostics::configure`, and `MuMuManager.exe log off`).
+8. Deploys standalone `location.bat` + `location.py` into `nx_device\15.0\shell\` and hooks the built-in Virtual Location button to launch it.
 
 ### 6. Update KernelSU to v3.3.2 (LKM)
 
@@ -123,15 +122,13 @@ Add `--root "D:\MuMuPlayer"` after any command if MuMuPlayer is not auto-detecte
 - **Manager:** removes login/account prompts, avatar button, Remote Play, mobile app menu item, Feedback, FAQ, Message Center, Game Boost/Zone shortcuts, and the left sidebar; widens VM rows (`788` → `860`).
 - **Optional in-VM ADB debloat (`debloat\vm_debloat.bat`):** optional helper for running Android 15 VMs. Default mode removes MuMu/NetEase bloat (`com.mumu.store`, `com.mumu.acc`, `com.mumu.shared.sdk`, `com.netease.mumu.cloner`, `com.nemu.oaidmanager`, `com.nemu.nlp`, `com.android.chromium`). Add `--system` (`--full`) for a complete system VM debloat (AOSP/Google/telemetry apps, falling back to `pm disable-user` for APEX packages), `--no-gms` to opt in to removing Play Store/GMS/GSF, `--pkg <name>` for custom packages (core keyboard/launcher/WebView/root packages are protected), or `--system-disk` (`--root-purge`) to remove system APK dirs via root (deletes validated dirs on writable `/system`, or creates a reversible KernelSU whiteout module at `/data/adb/modules/mumu_vm_debloat` on read-only shared `system.vdi`).
 - **VM window:** removes Remote Control, Game Boost, Game Zone, Feedback, FAQ, and login/purchase pop-ups; replaces the nested Help Center submenu with a top-level **Problem diagnosis** item. Lightning Boost (fast start) stays enabled. Skips post-boot CEF warmup, removes `nx_device/15.0/shell/CefView` (~229 MB; keeps `QCefView.dll` for static import, so the Lua script editor / `BackWebQCefView` degrade cleanly), and hooks the built-in **Virtual Location** button ([src/open_location.s](src/open_location.s)) to launch the standalone `location.bat` window.
-- **About page credit (`about-credit`):** replaces `"This is the latest version"` in `AboutUsWin` with `"Modded by The Bay Habour Dabber"` in both Manager and VM.
 - **Startup promo carousel removed (`startup-carousel`):** disables `StartupImageManager::fetchImageInfos_` (`v2/campaign/launcher/launching`) in Manager and VM, skips the VM startup image copy loop (`ShellWindow::updateStartupImage`), and forces `StartupBkWidget::updateCarouselBkImages` to use the clean default logo fallback.
 - **Manager promo/banners & TopNotice removed (`promo-banner`):** disables Manager `deviceBannerBtn` / `onBannerClicked`, `MembershipMarketingDialog`, and `MembershipMarketingEntryButton`; turns off `TopNotice` (`0x3a`) in both Manager and VM and skips `v2/top_notification` polling in VM.
 - **Logging disabled (`nolog`):** disables `spdlog` file sinks (`file_helper::open`/`size`, `rotating_file_sink::sink_it_`/`flush_`) in both Manager and VM, disables `CefCrashDiagnostics::configure`, sets CEF `--log-severity=disable` without `--log-file`, and runs `MuMuManager.exe log off` on `apply` (`log on` on `restore`).
 - **Anti-tamper disabled & wiped (`anti-tamper`):** keeps `c3` (`ret`) on the 5 void entrypoints (`start1`, `start2`, `start3`, `AntiDebug::start`, `dispatchPenalty`) and overwrites all 25 dead anti-tamper/anti-debug/CPU-burn/input-filter function bodies with `0xcc` (`int3`) in place in both Manager and VM.
 - **Crash reporter wiped & stubbed (`crash-reporter`):** wipes the 1,762-byte Sentry init function body (`c3` + `0xcc` fill) in both Manager and VM, replaces both `sentry.dll` files with a zero-dependency ~7.5 KB 169-export stub DLL (`debloat/sentry_stub.dll`, built by [src/build_sentry_stub.py](src/build_sentry_stub.py)), and removes `nx_main/crashpad_handler.exe`, `nx_device/15.0/shell/crashpad_handler.exe`, and `nx_device/15.0/shell/MuMuNxCrashReporter.exe` (~27 MB).
 - **VIP Theme toggle:** adds a **VIP Theme** switch in **Settings → General → Theme setting** (implemented via [src/vip_toggle.s](src/vip_toggle.s)); persists across Light/Dark switches and VM windows without overwriting `nxmain.is_member_theme`.
-- **Virtual Location fixes:** replaces blocked OpenStreetMap tile URLs with Google Maps raster tiles (`mt{s}.google.com/vt/lyrs=m`) in `NxDeviceResource.rcc`, and fixes default Hanoi latitude (`2.0333` → `21.0333`).
-- **Standalone Virtual Location window (`debloat\location.bat`):** deployed automatically into `nx_device\15.0\shell\` and launched by MuMu's built-in Virtual Location button (or directly via `debloat\location.bat`). Uses a separate chromeless Edge/Chrome map picker calling `MuMuManager.exe control tool location` (Google Maps/Satellite toggle, search, paste `lat, lon`, saved favorites, optional save-as-default). Closing the window frees 100% of its RAM with **zero** `CefViewWing.exe` processes spawned inside `MuMuNxDevice.exe`.
+- **Standalone Virtual Location window (`debloat\location.bat`):** deployed automatically into `nx_device\15.0\shell\` and launched by MuMu's built-in Virtual Location button (or directly via `debloat\location.bat`). Uses a separate chromeless Edge/Chrome map picker calling `MuMuManager.exe control tool location` (OpenFreeMap / Esri Satellite toggle, search, paste `lat, lon`, saved favorites, optional save-as-default). Closing the window frees 100% of its RAM with **zero** `CefViewWing.exe` processes spawned inside `MuMuNxDevice.exe`.
 - **Remote service cleanup:** stops/kills lingering remote & healthd processes (including orphan `MuMuPlayerRemoteHealthd.exe` instances) and deletes `MuMuPlayerRemoteService`.
 - **KernelSU 3.3.2 LKM:** replaces MuMu's built-in 3.2.5 (`32525`) with a custom-built `kernelsu.ko` LKM matching MuMu's kernel struct layout.
 
@@ -139,9 +136,9 @@ Add `--root "D:\MuMuPlayer"` after any command if MuMuPlayer is not auto-detecte
 
 - Edited executables no longer match NetEase's digital signature (the certificate table is kept intact so MuMu's loader accepts them, but AV software may flag modified binaries).
 - **32-bit x86 apps** cannot get root on KernelSU 3.3.2 (upstream removed ia32 syscall hooks); MuMu's built-in 3.2.5 allowed it.
-- Other server-backed paid features (Remote Play, UU Game Booster, cloud translation) remain unavailable without a NetEase account.
+- Server-backed paid features (Remote Play, UU Game Booster, cloud translation) are unavailable.
 - Not included in this kit: `hosts` file rules or Windows firewall rules (in-VM app debloating is optional via `debloat\vm_debloat.bat`).
-- Map tiles use an undocumented Google tile URL; swap it before redistributing publicly.
+- Standalone Virtual Location uses OpenFreeMap vector tiles + Esri World Imagery satellite + OpenStreetMap Nominatim (no API key required).
 - Running a MuMu repair or update restores stock binaries and `system.vdi` — re-run `debloat\debloat.bat` and `debloat\kernelsu.bat` afterwards.
 
 ## Verification & Rollback
@@ -160,7 +157,7 @@ python tests\tests.py debloat %TEMP%\mumu-test-debloat
 python tests\tests_ksu.py debloat %TEMP%\mumu-test-ksu
 ```
 
-Rollback everything to stock (except the Hanoi `21.03°N` typo fix):
+Rollback everything to stock:
 
 ```bat
 debloat\kernelsu.bat restore

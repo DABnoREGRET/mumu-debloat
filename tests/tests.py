@@ -103,7 +103,7 @@ def foreign_edits_kept():
 @test
 def first_debloat_layout():
     r=tree('legacy'); a=snap(r); ok(run('apply',r)[0]==0); t=os.path.join(r,'debloat_backup'); v=os.path.join(t,A)
-    for f in('nx_main/MuMuNxMain.exe','nx_device/15.0/shell/MuMuNxDevice.exe','nx_device/15.0/shell/rcc/NxDeviceResource.rcc'): os.rename(os.path.join(v,f),os.path.join(t,os.path.basename(f)))
+    for f in('nx_main/MuMuNxMain.exe','nx_device/15.0/shell/MuMuNxDevice.exe'): os.rename(os.path.join(v,f),os.path.join(t,os.path.basename(f)))
     os.rename(os.path.join(v,'nx_main'),os.path.join(t,'nx_main')); x=snap(r,True); ok(run('apply',r)[0]==0 and snap(r,True)==x); rc,o=run('restore',r); ok(rc==0 and snap(r)==a,o)
 @test
 def new_config_key_survives():
