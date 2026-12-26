@@ -58,6 +58,13 @@
      "new": "85d275fbe96973faff"
     },
     {
+     "feature": "promo-banner",
+     "note": "manager: never create deviceBannerBtn",
+     "offset": 2685910,
+     "old": "b930000000",
+     "new": "e977010000"
+    },
+    {
      "feature": "sidebar",
      "note": "sidebar width 72 -> 0",
      "offset": 2690072,
@@ -91,6 +98,13 @@
      "offset": 2760749,
      "old": "84d20f85c2",
      "new": "e992030000"
+    },
+    {
+     "feature": "promo-banner",
+     "note": "manager: onBannerClicked no-op",
+     "offset": 2784304,
+     "old": "48",
+     "new": "c3"
     },
     {
      "feature": "account",
@@ -422,6 +436,13 @@
      "new": "31c0c39090"
     },
     {
+     "feature": "startup-carousel",
+     "note": "StartupImageManager::fetchImageInfos_ no-op (no promo carousel fetch)",
+     "offset": 27525424,
+     "old": "48",
+     "new": "c3"
+    },
+    {
      "feature": "vip-theme",
      "note": "build_vip_theme_card + vip_switch_slot_impl cave",
      "offset": 33149440,
@@ -510,6 +531,13 @@
      "note": "feature UURemote off",
      "offset": 33688372,
      "old": "2d000000",
+     "new": "50000000"
+    },
+    {
+     "feature": "promo-banner",
+     "note": "feature TopNotice off",
+     "offset": 33688424,
+     "old": "3a000000",
      "new": "50000000"
     },
     {
@@ -626,11 +654,25 @@
      "new": "c3"
     },
     {
+     "feature": "startup-carousel",
+     "note": "ShellWindow::updateStartupImage: skip promo image copy loop",
+     "offset": 4229833,
+     "old": "0f84d7010000",
+     "new": "90e9d7010000"
+    },
+    {
      "feature": "lazy-cef",
      "note": "skip post-boot CEF warmup (init on demand when webview opens)",
      "offset": 4233652,
      "old": "7411",
      "new": "eb11"
+    },
+    {
+     "feature": "startup-carousel",
+     "note": "StartupBkWidget::updateCarouselBkImages: force clean default logo fallback",
+     "offset": 4261300,
+     "old": "0f85e3010000",
+     "new": "90e9e3010000"
     },
     {
      "feature": "game-boost",
@@ -885,6 +927,13 @@
      "new": "eb27"
     },
     {
+     "feature": "promo-banner",
+     "note": "TopNoticePresenterImpl: skip v2/top_notification query",
+     "offset": 20629984,
+     "old": "40",
+     "new": "c3"
+    },
+    {
      "feature": "account",
      "note": "notifyAccountFlow no-op 2",
      "offset": 22102992,
@@ -962,6 +1011,13 @@
      "new": "c3cccccccccccccccccccccccccccccccc"
     },
     {
+     "feature": "startup-carousel",
+     "note": "StartupImageManager::fetchImageInfos_ no-op (no promo carousel fetch)",
+     "offset": 25217008,
+     "old": "48",
+     "new": "c3"
+    },
+    {
      "feature": "vip-theme",
      "note": "Device: never overwrite nxmain.is_member_theme from account member status",
      "offset": 28650672,
@@ -1015,6 +1071,13 @@
      "note": "feature UURemote off",
      "offset": 39674756,
      "old": "2d000000",
+     "new": "50000000"
+    },
+    {
+     "feature": "promo-banner",
+     "note": "feature TopNotice off",
+     "offset": 39674808,
+     "old": "3a000000",
      "new": "50000000"
     },
     {

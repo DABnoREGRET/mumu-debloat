@@ -58,6 +58,13 @@
      "new": "85d275fbe91919f9ff"
     },
     {
+     "feature": "promo-banner",
+     "note": "manager: never create deviceBannerBtn",
+     "offset": 2831878,
+     "old": "b930000000",
+     "new": "e977010000"
+    },
+    {
      "feature": "sidebar",
      "note": "sidebar width 72 -> 0",
      "offset": 2836040,
@@ -91,6 +98,13 @@
      "offset": 2912205,
      "old": "84d20f85c2",
      "new": "e992030000"
+    },
+    {
+     "feature": "promo-banner",
+     "note": "manager: onBannerClicked no-op",
+     "offset": 2939536,
+     "old": "48",
+     "new": "c3"
     },
     {
      "feature": "account",
@@ -161,6 +175,20 @@
      "offset": 3048128,
      "old": "48895c2410",
      "new": "c390909090"
+    },
+    {
+     "feature": "promo-banner",
+     "note": "manager: MembershipMarketingDialog never opens",
+     "offset": 3120896,
+     "old": "48895c",
+     "new": "31c0c3"
+    },
+    {
+     "feature": "promo-banner",
+     "note": "manager: MembershipMarketingEntryButton stays hidden",
+     "offset": 3165424,
+     "old": "48",
+     "new": "c3"
     },
     {
      "feature": "account",
@@ -422,6 +450,13 @@
      "new": "31c0c39090"
     },
     {
+     "feature": "startup-carousel",
+     "note": "StartupImageManager::fetchImageInfos_ no-op (no promo carousel fetch)",
+     "offset": 28510768,
+     "old": "48",
+     "new": "c3"
+    },
+    {
      "feature": "vip-theme",
      "note": "build_vip_theme_card + vip_switch_slot_impl cave",
      "offset": 34280448,
@@ -510,6 +545,13 @@
      "note": "feature UURemote off",
      "offset": 34850564,
      "old": "2d000000",
+     "new": "50000000"
+    },
+    {
+     "feature": "promo-banner",
+     "note": "feature TopNotice off",
+     "offset": 34850616,
+     "old": "3a000000",
      "new": "50000000"
     },
     {
@@ -626,11 +668,25 @@
      "new": "c3"
     },
     {
+     "feature": "startup-carousel",
+     "note": "ShellWindow::updateStartupImage: skip promo image copy loop",
+     "offset": 4302729,
+     "old": "0f84d7010000",
+     "new": "90e9d7010000"
+    },
+    {
      "feature": "lazy-cef",
      "note": "skip post-boot CEF warmup (init on demand when webview opens)",
      "offset": 4306548,
      "old": "7411",
      "new": "eb11"
+    },
+    {
+     "feature": "startup-carousel",
+     "note": "StartupBkWidget::updateCarouselBkImages: force clean default logo fallback",
+     "offset": 4334196,
+     "old": "0f85e3010000",
+     "new": "90e9e3010000"
     },
     {
      "feature": "game-boost",
@@ -885,6 +941,13 @@
      "new": "eb27"
     },
     {
+     "feature": "promo-banner",
+     "note": "TopNoticePresenterImpl: skip v2/top_notification query",
+     "offset": 20803104,
+     "old": "40",
+     "new": "c3"
+    },
+    {
      "feature": "account",
      "note": "notifyAccountFlow no-op 2",
      "offset": 22520736,
@@ -962,6 +1025,13 @@
      "new": "c3cccccccccccccccccccccccccccccccc"
     },
     {
+     "feature": "startup-carousel",
+     "note": "StartupImageManager::fetchImageInfos_ no-op (no promo carousel fetch)",
+     "offset": 25731840,
+     "old": "48",
+     "new": "c3"
+    },
+    {
      "feature": "vip-theme",
      "note": "Device: never overwrite nxmain.is_member_theme from account member status",
      "offset": 29374192,
@@ -1015,6 +1085,13 @@
      "note": "feature UURemote off",
      "offset": 40601732,
      "old": "2d000000",
+     "new": "50000000"
+    },
+    {
+     "feature": "promo-banner",
+     "note": "feature TopNotice off",
+     "offset": 40601784,
+     "old": "3a000000",
      "new": "50000000"
     },
     {
