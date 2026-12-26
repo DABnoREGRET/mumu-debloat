@@ -233,6 +233,13 @@
      "new": "31c0c3"
     },
     {
+     "feature": "crash-reporter",
+     "note": "Sentry/Crashpad init no-op (no sentry thread or crash dumps)",
+     "offset": 12625152,
+     "old": "48",
+     "new": "c3"
+    },
+    {
      "feature": "feedback",
      "note": "ignore VM feedback request",
      "offset": 16593448,
@@ -570,6 +577,13 @@
      "new": "31c0c3"
     },
     {
+     "feature": "crash-reporter",
+     "note": "Sentry/Crashpad init no-op (no sentry thread or crash dumps)",
+     "offset": 14555552,
+     "old": "48",
+     "new": "c3"
+    },
+    {
      "feature": "account",
      "note": "token fetch stays silent",
      "offset": 17795217,
@@ -732,6 +746,14 @@
    "feature": "device-browser",
    "paths": [
     "nx_device/15.0/shell/CefView"
+   ]
+  },
+  {
+   "feature": "crash-reporter",
+   "paths": [
+    "nx_main/crashpad_handler.exe",
+    "nx_device/15.0/shell/crashpad_handler.exe",
+    "nx_device/15.0/shell/MuMuNxCrashReporter.exe"
    ]
   }
  ],
