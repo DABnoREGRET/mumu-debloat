@@ -107,6 +107,13 @@ debloat\kernelsu.bat app          :: upgrade KernelSU Manager APK in running VMs
 
 debloat\location.bat              :: open standalone Virtual Location map window
 debloat\location.bat -v 0         :: pre-select VM index 0
+
+debloat\vm_debloat.bat            :: remove MuMu bloat from running VMs via ADB
+debloat\vm_debloat.bat --system   :: complete system VM debloat (MuMu + AOSP/Google/telemetry)
+debloat\vm_debloat.bat --system --system-disk :: also remove system APKs via root/KernelSU module
+debloat\vm_debloat.bat --no-gms   :: also remove Play Store, GMS, and GSF (opt-in)
+debloat\vm_debloat.bat status --system :: inspect in-VM package states without changing anything
+debloat\vm_debloat.bat restore --system :: re-enable / reinstall removed system packages
 ```
 
 Add `--root "D:\MuMuPlayer"` after any command if MuMuPlayer is not auto-detected from the Windows registry. Permanent deletion (`purge` / `--purge` / `--perma-delete`) prompts for confirmation unless `--yes` (`-y`) is passed and **cannot be undone** — only reinstalling or repairing MuMuPlayer restores deleted files.
@@ -114,6 +121,7 @@ Add `--root "D:\MuMuPlayer"` after any command if MuMuPlayer is not auto-detecte
 ## What Gets Changed
 
 - **Manager:** removes login/account prompts, avatar button, Remote Play, mobile app menu item, Feedback, FAQ, Message Center, Game Boost/Zone shortcuts, and the left sidebar; widens VM rows (`788` → `860`).
+- **Optional in-VM ADB debloat (`debloat\vm_debloat.bat`):** optional helper for running Android 15 VMs. Default mode removes MuMu/NetEase bloat (`com.mumu.store`, `com.mumu.acc`, `com.mumu.shared.sdk`, `com.netease.mumu.cloner`, `com.nemu.oaidmanager`, `com.nemu.nlp`, `com.android.chromium`). Add `--system` (`--full`) for a complete system VM debloat (AOSP/Google/telemetry apps, falling back to `pm disable-user` for APEX packages), `--no-gms` to opt in to removing Play Store/GMS/GSF, `--pkg <name>` for custom packages (core keyboard/launcher/WebView/root packages are protected), or `--system-disk` (`--root-purge`) to remove system APK dirs via root (deletes validated dirs on writable `/system`, or creates a reversible KernelSU whiteout module at `/data/adb/modules/mumu_vm_debloat` on read-only shared `system.vdi`).
 - **VM window:** removes Remote Control, Game Boost, Game Zone, Feedback, FAQ, and login/purchase pop-ups; replaces the nested Help Center submenu with a top-level **Problem diagnosis** item. Lightning Boost (fast start) stays enabled. Skips post-boot CEF warmup, removes `nx_device/15.0/shell/CefView` (~229 MB; keeps `QCefView.dll` for static import, so the Lua script editor / `BackWebQCefView` degrade cleanly), and hooks the built-in **Virtual Location** button ([src/open_location.s](src/open_location.s)) to launch the standalone `location.bat` window.
 - **About page credit (`about-credit`):** replaces `"This is the latest version"` in `AboutUsWin` with `"Modded by The Bay Habour Dabber"` in both Manager and VM.
 - **Startup promo carousel removed (`startup-carousel`):** disables `StartupImageManager::fetchImageInfos_` (`v2/campaign/launcher/launching`) in Manager and VM, skips the VM startup image copy loop (`ShellWindow::updateStartupImage`), and forces `StartupBkWidget::updateCarouselBkImages` to use the clean default logo fallback.
@@ -132,7 +140,7 @@ Add `--root "D:\MuMuPlayer"` after any command if MuMuPlayer is not auto-detecte
 - Edited executables no longer match NetEase's digital signature (the certificate table is kept intact so MuMu's loader accepts them, but AV software may flag modified binaries).
 - **32-bit x86 apps** cannot get root on KernelSU 3.3.2 (upstream removed ia32 syscall hooks); MuMu's built-in 3.2.5 allowed it.
 - Other server-backed paid features (Remote Play, UU Game Booster, cloud translation) remain unavailable without a NetEase account.
-- Not included in this kit: in-Android app debloating, `hosts` file rules, or Windows firewall rules.
+- Not included in this kit: `hosts` file rules or Windows firewall rules (in-VM app debloating is optional via `debloat\vm_debloat.bat`).
 - Map tiles use an undocumented Google tile URL; swap it before redistributing publicly.
 - Running a MuMu repair or update restores stock binaries and `system.vdi` — re-run `debloat\debloat.bat` and `debloat\kernelsu.bat` afterwards.
 
@@ -167,6 +175,7 @@ debloat/
   debloat.bat / debloat.py   Service delete, process kill, binary/RCC patcher, file mover, config lock
   kernelsu.bat / kernelsu.py Dynamic VDI sector patcher & APK updater for KernelSU 3.3.2 LKM
   location.bat / location.py Standalone Virtual Location map window (zero CefViewWing footprint)
+  vm_debloat.bat / vm_debloat.py Optional ADB helper for in-VM and full system VM debloating
   profiles/
     6.8.9.0.json             Exact byte-patch profile for 6.8.9.0
     6.8.24.0.json            Exact byte-patch profile for 6.8.24.0
@@ -181,6 +190,7 @@ src/
 tests/
   tests.py                   Debloat scenario & crash-recovery test suite (14 tests)
   tests_ksu.py               KernelSU VDI patch & crash-recovery test suite (8 tests)
+  tests_vm.py                ADB VM debloat helper unit test suite (8 tests)
 ```
 
 ## License
