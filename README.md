@@ -115,7 +115,7 @@ Add `--root "D:\MuMuPlayer"` after any command if MuMuPlayer is not auto-detecte
 
 - **Manager:** removes login/account prompts, avatar button, Remote Play, mobile app menu item, Feedback, FAQ, Message Center, Game Boost/Zone shortcuts, and the left sidebar; widens VM rows (`788` → `860`).
 - **VM window:** removes Remote Control, Game Boost, Game Zone, Feedback, FAQ, and login/purchase pop-ups; replaces the nested Help Center submenu with a top-level **Problem diagnosis** item. Lightning Boost (fast start) stays enabled. Skips post-boot CEF warmup, removes `nx_device/15.0/shell/CefView` (~229 MB; keeps `QCefView.dll` for static import, so the Lua script editor / `BackWebQCefView` degrade cleanly), and hooks the built-in **Virtual Location** button ([src/open_location.s](src/open_location.s)) to launch the standalone `location.bat` window.
-- **About page credit (`about-credit`):** appends `"Modded by The Bay Habour Dabber"` to `AboutUsWin` in both Manager and VM via a RIP-relative x86-64 code cave ([src/about_credit.s](src/about_credit.s)).
+- **About page credit (`about-credit`):** replaces `"This is the latest version"` in `AboutUsWin` with `"Modded by The Bay Habour Dabber"` in both Manager and VM.
 - **Logging disabled (`nolog`):** disables `spdlog` file sinks (`file_helper::open`/`size`, `rotating_file_sink::sink_it_`/`flush_`) in both Manager and VM, disables `CefCrashDiagnostics::configure`, sets CEF `--log-severity=disable` without `--log-file`, and runs `MuMuManager.exe log off` on `apply` (`log on` on `restore`).
 - **Anti-tamper disabled & wiped (`anti-tamper`):** keeps `c3` (`ret`) on the 5 void entrypoints (`start1`, `start2`, `start3`, `AntiDebug::start`, `dispatchPenalty`) and overwrites all 25 dead anti-tamper/anti-debug/CPU-burn/input-filter function bodies with `0xcc` (`int3`) in place in both Manager and VM.
 - **Crash reporter wiped & stubbed (`crash-reporter`):** wipes the 1,762-byte Sentry init function body (`c3` + `0xcc` fill) in both Manager and VM, replaces both `sentry.dll` files with a zero-dependency ~7.5 KB 169-export stub DLL (`debloat/sentry_stub.dll`, built by [src/build_sentry_stub.py](src/build_sentry_stub.py)), and removes `nx_main/crashpad_handler.exe`, `nx_device/15.0/shell/crashpad_handler.exe`, and `nx_device/15.0/shell/MuMuNxCrashReporter.exe` (~27 MB).
@@ -175,7 +175,6 @@ debloat/
 src/
   vip_toggle.s               x86-64 assembly source for the Settings "VIP Theme" toggle cave
   open_location.s            x86-64 assembly source for hooking Virtual Location to location.bat
-  about_credit.s             x86-64 assembly source for the About page credit label cave
   build_sentry_stub.py       Pure-Python PE32+ builder for debloat/sentry_stub.dll
 tests/
   tests.py                   Debloat scenario & crash-recovery test suite (14 tests)
