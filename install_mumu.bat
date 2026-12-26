@@ -1,7 +1,7 @@
 @echo off
 set "NX=%~dp0MuMu-setup-nxmain-V1.8.24.6331-overseas-1216224210.exe"
 set "M15=%~dp0MuMu-setup-mumu15-V15.8.24.6330-overseas-1216224517.exe"
-set "DST=H:\MuMuPlayer"
+set "DST=C:\Program Files\Netease\MuMuPlayer"
 if not "%~1"=="" set "DST=%~1"
 set "PV=6.8.24.0"
 set "COMMON=/from_orchestrator=1 /txn_id=00000000-0000-0000-0000-000000000000 /silent=1 /product_version=%PV% /auto_start=false /fchannel=gw-win-download /auto_run=false /D=%DST%"

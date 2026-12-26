@@ -46,7 +46,7 @@ Get-FileHash .\MuMu-setup-*.exe -Algorithm SHA256
 
 Right-click **`install_mumu.bat`** → **Run as administrator**.
 
-- Default target: `H:\MuMuPlayer`
+- Default target: `C:\Program Files\Netease\MuMuPlayer`
 - Custom target: `install_mumu.bat "D:\MuMuPlayer"`
 - Clears read-only flags on previously locked config/core binaries before running `install_prepare` and `commit`.
 - Wait until it prints `ALL_OK`.
@@ -144,8 +144,8 @@ debloat\kernelsu.bat status
 Run the automated scenario test suites (uses isolated temp fake installs — does not touch your live MuMuPlayer):
 
 ```bat
-python tests\tests.py H:\MumuSetup\debloat %TEMP%\mumu-test-debloat
-python tests\tests_ksu.py H:\MumuSetup\debloat %TEMP%\mumu-test-ksu
+python tests\tests.py debloat %TEMP%\mumu-test-debloat
+python tests\tests_ksu.py debloat %TEMP%\mumu-test-ksu
 ```
 
 Rollback everything to stock (except the Hanoi `21.03°N` typo fix):

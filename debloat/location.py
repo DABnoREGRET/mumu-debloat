@@ -48,7 +48,7 @@ def find_root(arg=None):
                                 c.append(v)
                     except OSError:
                         pass
-        c += [r'H:\MuMuPlayer', r'C:\Program Files\Netease\MuMuPlayer']
+        c += [r'C:\Program Files\Netease\MuMuPlayer', r'C:\Program Files\Netease\MuMuPlayerGlobal']
     for r in c:
         if r and os.path.isdir(os.path.join(r, 'nx_main')) and os.path.isdir(os.path.join(r, 'nx_device')):
             return os.path.abspath(r)
