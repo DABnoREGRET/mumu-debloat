@@ -47,7 +47,8 @@ Get-FileHash .\MuMu-setup-*.exe -Algorithm SHA256
 Right-click **`install_mumu.bat`** → **Run as administrator**.
 
 - Default target: `C:\Program Files\Netease\MuMuPlayer`
-- Custom target: `install_mumu.bat "D:\MuMuPlayer"`
+- No arguments: prompts for install folder (press **Enter** for default)
+- Unattended custom target: `install_mumu.bat "D:\MuMuPlayer"`
 - Clears read-only flags on previously locked config/core binaries before running `install_prepare` and `commit`.
 - Wait until it prints `ALL_OK`.
 
