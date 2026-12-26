@@ -49,7 +49,6 @@ TIER_SYSTEM = (
     ('com.google.android.syncadapters.calendar', 'system/product/app/GoogleCalendarSyncAdapter', 'Google Calendar Sync'),
     ('com.google.android.syncadapters.contacts', 'system/product/app/GoogleContactsSyncAdapter', 'Google Contacts Sync'),
     ('com.google.android.play.games', 'system/product/app/PlayGames', 'Google Play Games'),
-    ('com.android.settings.intelligence', 'system/product/priv-app/SettingsIntelligence', 'Settings Suggestions'),
     ('com.android.wallpaper', 'system/system_ext/priv-app/WallpaperPicker2', 'Wallpaper Picker'),
     ('com.android.htmlviewer', 'system/app/HTMLViewer', 'HTMLViewer'),
     ('com.android.cts.ctsshim', None, 'CTS Shim (APEX)'),
