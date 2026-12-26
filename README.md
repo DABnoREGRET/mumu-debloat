@@ -178,3 +178,7 @@ tests/
   tests.py                   Debloat scenario & crash-recovery test suite (14 tests)
   tests_ksu.py               KernelSU VDI patch & crash-recovery test suite (8 tests)
 ```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
