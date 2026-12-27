@@ -163,11 +163,158 @@
      "new": "eb6e"
     },
     {
-     "feature": "mobile-app",
-     "note": "title menu: no mobile app item",
-     "offset": 3006971,
-     "old": "e89168d2ff",
-     "new": "0f1f440000"
+     "feature": "quit-menu",
+     "note": "title menu: About row: text",
+     "offset": 3006329,
+     "old": "4c8d054088de01",
+     "new": "4c8d053889de01"
+    },
+    {
+     "feature": "quit-menu",
+     "note": "title menu: About row: icon name length",
+     "offset": 3006373,
+     "old": "ba46000000",
+     "new": "ba28000000"
+    },
+    {
+     "feature": "quit-menu",
+     "note": "title menu: About row: icon",
+     "offset": 3006378,
+     "old": "488d0d2f88de01",
+     "new": "488d0d1789de01"
+    },
+    {
+     "feature": "quit-menu",
+     "note": "title menu: About row: icon name length",
+     "offset": 3006439,
+     "old": "ba46000000",
+     "new": "ba28000000"
+    },
+    {
+     "feature": "quit-menu",
+     "note": "title menu: About row: icon",
+     "offset": 3006444,
+     "old": "488d0ded87de01",
+     "new": "488d0dd588de01"
+    },
+    {
+     "feature": "quit-menu",
+     "note": "title menu: About row: icon name length",
+     "offset": 3006518,
+     "old": "ba46000000",
+     "new": "ba28000000"
+    },
+    {
+     "feature": "quit-menu",
+     "note": "title menu: About row: icon",
+     "offset": 3006523,
+     "old": "488d0dfe87de01",
+     "new": "488d0dbe88de01"
+    },
+    {
+     "feature": "quit-menu",
+     "note": "title menu: About row: icon name length",
+     "offset": 3006600,
+     "old": "ba46000000",
+     "new": "ba28000000"
+    },
+    {
+     "feature": "quit-menu",
+     "note": "title menu: About row: icon",
+     "offset": 3006605,
+     "old": "488d0dac87de01",
+     "new": "488d0d6c88de01"
+    },
+    {
+     "feature": "quit-menu",
+     "note": "title menu: About row: name",
+     "offset": 3006884,
+     "old": "488d15ed86de01",
+     "new": "488d158d87de01"
+    },
+    {
+     "feature": "quit-menu",
+     "note": "title menu: About row: action",
+     "offset": 3006922,
+     "old": "488d050734df01",
+     "new": "488d054f34df01"
+    },
+    {
+     "feature": "quit-menu",
+     "note": "title menu: Exit row: text",
+     "offset": 3007057,
+     "old": "4c8d056086de01",
+     "new": "4c8d05c866de01"
+    },
+    {
+     "feature": "quit-menu",
+     "note": "title menu: Exit row: icon name length",
+     "offset": 3007101,
+     "old": "ba28000000",
+     "new": "ba2c000000"
+    },
+    {
+     "feature": "quit-menu",
+     "note": "title menu: Exit row: icon",
+     "offset": 3007106,
+     "old": "488d0d3f86de01",
+     "new": "488d0dff65de01"
+    },
+    {
+     "feature": "quit-menu",
+     "note": "title menu: Exit row: icon name length",
+     "offset": 3007180,
+     "old": "ba28000000",
+     "new": "ba2c000000"
+    },
+    {
+     "feature": "quit-menu",
+     "note": "title menu: Exit row: icon",
+     "offset": 3007185,
+     "old": "488d0df085de01",
+     "new": "488d0db065de01"
+    },
+    {
+     "feature": "quit-menu",
+     "note": "title menu: Exit row: icon name length",
+     "offset": 3007258,
+     "old": "ba28000000",
+     "new": "ba30000000"
+    },
+    {
+     "feature": "quit-menu",
+     "note": "title menu: Exit row: icon",
+     "offset": 3007263,
+     "old": "488d0dda85de01",
+     "new": "488d0d9a65de01"
+    },
+    {
+     "feature": "quit-menu",
+     "note": "title menu: Exit row: icon name length",
+     "offset": 3007336,
+     "old": "ba28000000",
+     "new": "ba30000000"
+    },
+    {
+     "feature": "quit-menu",
+     "note": "title menu: Exit row: icon",
+     "offset": 3007341,
+     "old": "488d0d8c85de01",
+     "new": "488d0d4c65de01"
+    },
+    {
+     "feature": "quit-menu",
+     "note": "title menu: Exit row: name",
+     "offset": 3007621,
+     "old": "488d15ac84de01",
+     "new": "488d15ac64de01"
+    },
+    {
+     "feature": "quit-menu",
+     "note": "title menu: Exit row: action",
+     "offset": 3007659,
+     "old": "488d056e31df01",
+     "new": "488d054e27df01"
     },
     {
      "feature": "account",
@@ -560,6 +707,14 @@
      "offset": 34850684,
      "old": "4b000000",
      "new": "50000000"
+    }
+   ],
+   "undo": [
+    {
+     "note": "title menu: no mobile app item (until v1.0.0)",
+     "offset": 3006971,
+     "old": "e89168d2ff",
+     "new": "0f1f440000"
     }
    ]
   },

@@ -141,6 +141,7 @@ class File:
         self.backups = [os.path.join(b, *rel) for b in bks] + [os.path.join(b, self.name) for b in bks[1:]]
         self.edits = [(e['offset'], bytes.fromhex(e['old']), bytes.fromhex(e['new']), e) for e in spec['edits']]
         self.todo, self.done, self.bad = [], [], []
+        self.old = False    # has edits from an earlier profile that are no longer wanted
         if not os.path.isfile(self.path):
             self.data = None
             return
@@ -148,6 +149,11 @@ class File:
         if len(self.data) != spec['size']:
             self.bad = self.edits
             return
+        for e in spec.get('undo', ()):
+            o, a, b = e['offset'], bytes.fromhex(e['old']), bytes.fromhex(e['new'])
+            if self.data[o:o + len(b)] == b:
+                self.data = self.data[:o] + a + self.data[o + len(b):]
+                self.old = True
         for e in self.edits:
             cur = self.data[e[0]:e[0] + len(e[1])]
             (self.done if cur == e[2] else self.todo if cur == e[1] else self.bad).append(e)
@@ -270,7 +276,7 @@ def step_files(root, bks, prof, mode, go, purge=False):
         f = File(root, bks, spec)
         if mode == 'restore':
             d = f.stock()
-            if d and f.data == d:
+            if d and f.data == d and not f.old:
                 out.append('ok       %s is stock' % f.name)
             elif f.bad:
                 out.append('WARNING  %s is from another version or damaged, left alone' % f.name)
@@ -280,7 +286,7 @@ def step_files(root, bks, prof, mode, go, purge=False):
                 out.append('restore  %s' % f.name)
             elif f.data is None:
                 out.append('WARNING  %s is missing and there is no backup of it' % f.name)
-            elif not f.done:
+            elif not f.done and not f.old:
                 out.append('ok       %s: none of our edits (other changes in it were kept)' % f.name)
             else:
                 if go:
@@ -288,7 +294,7 @@ def step_files(root, bks, prof, mode, go, purge=False):
                 out.append('restore  %s (our edits only; other changes in it were kept)' % f.name)
             continue
         extra = ' + changes made by something else, kept' if f.extra() else ''
-        if not f.todo:
+        if not f.todo and not f.old:
             out.append('ok       %s: all %d edits in place%s' % (f.name, len(f.edits), extra))
             continue
         if go:
@@ -298,7 +304,7 @@ def step_files(root, bks, prof, mode, go, purge=False):
                 if d or not os.path.exists(keep):
                     write(keep, d or f.data, False)
             write(f.path, f.build(True))
-        out.append('edit     %s: %s%s' % (f.name, features(f.todo), extra))
+        out.append('edit     %s: %s%s' % (f.name, features(f.todo) or 'removed an outdated edit', extra))
     return out
 
 

@@ -101,6 +101,14 @@ def missing_exe_restore():
 def foreign_edits_kept():
     r=tree('hand'); q='nx_main/MuMuNxMain.exe'; d=bytearray(STOCK[A][q]); d[3000]^=1; put(r,q,bytes(d)); ok(run('apply',r)[0]==0); ok(snap(r)[q][0][3000]==d[3000]); rc,o=run('restore',r); ok(rc==0,o); ok(run('restore',r)[0]==0); g=bytearray(d); D.pe_checksum(g); ok(snap(r)[q][0]==bytes(g))
 @test
+def outdated_edit_removed():
+    r=tree('undo'); p=os.path.join(mk,'profiles',A+'.json'); keep=open(p).read(); d=json.loads(keep); f=d['files'][0]; s=STOCK[A][f['path']]; q=os.path.join(r,*f['path'].split('/'))
+    f['undo']=[dict(note='u',offset=3000,old=s[3000:3004].hex(),new='01020304')]; b=bytearray(s); b[3000:3004]=b'\1\2\3\4'; D.pe_checksum(b)
+    try:
+        json.dump(d,open(p,'w')); put(r,f['path'],bytes(b)); run('apply',r); ok(open(q,'rb').read()[3000:3004]==s[3000:3004],'apply')
+        run('restore',r); ok(open(q,'rb').read()==s,'restore'); put(r,f['path'],bytes(b)); run('restore',r); ok(open(q,'rb').read()==s,'restore only')
+    finally: open(p,'w').write(keep)
+@test
 def first_debloat_layout():
     r=tree('legacy'); a=snap(r); ok(run('apply',r)[0]==0); t=os.path.join(r,'debloat_backup'); v=os.path.join(t,A)
     for f in('nx_main/MuMuNxMain.exe','nx_device/15.0/shell/MuMuNxDevice.exe'): os.rename(os.path.join(v,f),os.path.join(t,os.path.basename(f)))
