@@ -396,7 +396,8 @@ class VmDebloatTests(unittest.TestCase):
 
         def fake_sign(src, dst, cdir):
             os.makedirs(os.path.dirname(dst), exist_ok=True)
-            open(dst, 'wb').write(signed_bytes)
+            with open(dst, 'wb') as f:
+                f.write(signed_bytes)
             return dst
 
         with mock.patch.object(vm_debloat, 'sign_platform_apk', side_effect=fake_sign):
@@ -543,7 +544,7 @@ class VmDebloatTests(unittest.TestCase):
             out = self._run(['apply', '--base', '--all', '--keyboard-apk', fake_kb, '--launcher-apk', fake_lc])
             self.assertIn('patched  Fake-15.0-base', out)
             self.assertIn('keyboard:fcitx5', out)
-            self.assertIn('launcher:lawnchair16', out)
+            self.assertIn('launcher:lawnchair15', out)
             self.assertIn('ksu-modules', out)
             sout = self._run(['status', '--base'])
             self.assertIn('hook:    ready', sout)

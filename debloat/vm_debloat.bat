@@ -4,7 +4,7 @@ rem  vm_debloat.bat --system              complete system VM debloat (MuMu + AOS
 rem  vm_debloat.bat --system --system-disk  also remove system APKs via root / KernelSU module
 rem  vm_debloat.bat --hosts               install KernelSU systemless /system/etc/hosts blocklist
 rem  vm_debloat.bat --keyboard            replace Sogou keyboard with Fcitx5-android 0.1.3 (x86_64)
-rem  vm_debloat.bat --launcher            replace Lawnchair with platform-signed Lawnchair 16 Beta 1
+rem  vm_debloat.bat --launcher            replace Lawnchair with platform-signed Lawnchair 15 Beta 3
 rem  vm_debloat.bat --ksu-modules         install KernelSU module stack from debloat\ksu_modules.json
 rem  vm_debloat.bat --base --all          patch base system.vdi so new VMs get everything by default
 rem  vm_debloat.bat status --base         inspect base system.vdi provisioning payload

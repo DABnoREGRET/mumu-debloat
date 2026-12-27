@@ -18,7 +18,7 @@ Optional replacements & root features (root flags require su granted to Shell in
   --keyboard      Install Fcitx5-android 0.1.3 (x86_64), verify it active, set
                   show_ime_with_hard_keyboard=0, then disable Sogou keyboard.
                   Use --keyboard-apk PATH to supply a local APK.
-  --launcher      Install latest Lawnchair (v16.0.0-beta1.0), platform-signed in a temp dir
+  --launcher      Install Lawnchair 15 Beta 3 (v15.0.0-beta3.0), platform-signed in a temp dir
                   and bind-mounted over the factory Lawnchair APK via KernelSU (requires java
                   and openssl). Restarts zygote and verifies HOME role & shortcut binding.
                   Use --launcher-apk PATH to supply a local unsigned APK.
@@ -58,7 +58,10 @@ FCITX5_URL = 'https://github.com/fcitx5-android/fcitx5-android/releases/download
 FCITX5_SHA256 = 'aaeb569fc3e9e8ec532b0ea33be39ce77b143c8add824d172f17356ddc3b9ed2'
 
 LAWNCHAIR_PKG = 'app.lawnchair'
-LAWNCHAIR_URL = 'https://github.com/LawnchairLauncher/lawnchair/releases/download/v16.0.0-beta1.0/Lawnchair.16.0.0.Beta.1.0.apk'
+LAWNCHAIR_APK_NAME = 'Lawnchair.15.0.0.Beta.3.0.apk'
+LAWNCHAIR_SIGNED_NAME = 'Lawnchair.15.0.0.Beta.3.0-platform-signed.apk'
+LAWNCHAIR_URL = 'https://github.com/LawnchairLauncher/lawnchair/releases/download/v15.0.0-beta3.0/Lawnchair.15.0.0.Beta.3.0.apk'
+LAWNCHAIR_SHA256 = 'd4200d0985169fd79ba1bd225d653f2a2fe7b50aa07cb0d05ca64c7623f86059'
 UBER_SIGNER_URL = 'https://github.com/patrickfav/uber-apk-signer/releases/download/v1.3.0/uber-apk-signer-1.3.0.jar'
 AOSP_PLATFORM_PK8_URL = 'https://raw.githubusercontent.com/aosp-mirror/platform_build/master/target/product/security/platform.pk8'
 AOSP_PLATFORM_PK8_SHA256 = '1ad8ef556870edb70f69a9d3c112544c07de5162ba440d84d33f8bb0c5962875'
@@ -734,10 +737,10 @@ def apply_launcher(adb, dev, cache_dir, apk_path=None, dry_run=False):
         print('dry-run  launcher: sign %s and bind-mount over %s via %s' % (src, target, KSU_LAUNCHER_MODULE))
         return
     unsigned = os.path.abspath(apk_path) if apk_path else download_cached(
-        LAWNCHAIR_URL, cache_dir, 'Lawnchair.16.0.0.Beta.1.0.apk')
+        LAWNCHAIR_URL, cache_dir, LAWNCHAIR_APK_NAME, expected_sha256=LAWNCHAIR_SHA256)
     if not os.path.isfile(unsigned):
         raise Stop('Lawnchair APK not found: %s' % unsigned)
-    signed = os.path.join(cache_dir, 'Lawnchair.16.0.0.Beta.1.0-platform-signed.apk')
+    signed = os.path.join(cache_dir, LAWNCHAIR_SIGNED_NAME)
     if not os.path.isfile(signed) or os.path.getsize(signed) == 0:
         sign_platform_apk(unsigned, signed, cache_dir)
     expected_sha = sha256_file(signed)
@@ -748,9 +751,9 @@ def apply_launcher(adb, dev, cache_dir, apk_path=None, dry_run=False):
             raise Stop('failed to push signed Lawnchair APK: %s' % out[:200])
         prop = (
             'id=mumu_vm_launcher\n'
-            'name=Lawnchair 16 (mumu-debloat)\n'
-            'version=16.0.0-beta1.0\n'
-            'versionCode=1600000100\n'
+            'name=Lawnchair 15 (mumu-debloat)\n'
+            'version=15.0.0-beta3.0\n'
+            'versionCode=1500020300\n'
             'author=Lawnchair\n'
             'description=Platform-signed Lawnchair bind-mounted over factory launcher\n'
         )
@@ -793,7 +796,7 @@ def apply_launcher(adb, dev, cache_dir, apk_path=None, dry_run=False):
     finally:
         run_tool(adb, '-s', dev, 'shell', 'rm -f %s' % sh_quote(staging))
     restart_and_verify_launcher(adb, dev)
-    print('launcher Lawnchair 16 Beta 1 active and HOME role verified')
+    print('launcher Lawnchair 15 Beta 3 active and HOME role verified')
 
 
 def restore_launcher(adb, dev, dry_run=False):
@@ -1250,15 +1253,15 @@ def build_base_tar(targets, cache_dir, keyboard=False, keyboard_apk=None,
             features.append('keyboard:fcitx5')
         if launcher:
             unsigned = os.path.abspath(launcher_apk) if launcher_apk else download_cached(
-                LAWNCHAIR_URL, cache_dir, 'Lawnchair.16.0.0.Beta.1.0.apk')
+                LAWNCHAIR_URL, cache_dir, LAWNCHAIR_APK_NAME, expected_sha256=LAWNCHAIR_SHA256)
             if not os.path.isfile(unsigned):
                 raise Stop('Lawnchair APK not found: %s' % unsigned)
-            signed = os.path.join(cache_dir, 'Lawnchair.16.0.0.Beta.1.0-platform-signed.apk')
+            signed = os.path.join(cache_dir, LAWNCHAIR_SIGNED_NAME)
             if not os.path.isfile(signed) or os.path.getsize(signed) == 0:
                 sign_platform_apk(unsigned, signed, cache_dir)
             with open(signed, 'rb') as f:
                 _tar_add_bytes(tf, 'Lawnchair.apk', f.read())
-            features.append('launcher:lawnchair16')
+            features.append('launcher:lawnchair15')
         if hosts:
             _tar_add_bytes(tf, 'hosts', render_hosts().encode('utf-8'))
             _tar_add_bytes(tf, 'hosts_domains.txt', ('\n'.join(HOSTS_BLOCKLIST) + '\n').encode('utf-8'))
@@ -1334,7 +1337,7 @@ def apply_base(root, targets, cache_dir, keyboard=False, keyboard_apk=None,
     if keyboard:
         feats.append('keyboard:fcitx5')
     if launcher:
-        feats.append('launcher:lawnchair16')
+        feats.append('launcher:lawnchair15')
     if hosts:
         feats.append('hosts')
     if ksu_modules:
@@ -1440,8 +1443,8 @@ def main():
                     help='replace Sogou keyboard with Fcitx5-android 0.1.3 (x86_64) and set show_ime_with_hard_keyboard=0')
     ap.add_argument('--keyboard-apk', help='local Fcitx5-android APK path (default: download 0.1.3 x86_64)')
     ap.add_argument('--launcher', action='store_true',
-                    help='replace factory Lawnchair with platform-signed Lawnchair 16 Beta 1')
-    ap.add_argument('--launcher-apk', help='local unsigned Lawnchair APK path (default: download 16 Beta 1)')
+                    help='replace factory Lawnchair with platform-signed Lawnchair 15 Beta 3')
+    ap.add_argument('--launcher-apk', help='local unsigned Lawnchair APK path (default: download 15 Beta 3)')
     ap.add_argument('--ksu-modules', action='store_true',
                     help='install/manage KernelSU module stack from template')
     ap.add_argument('--ksu-template', default=DEFAULT_KSU_TEMPLATE,
