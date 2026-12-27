@@ -24,6 +24,8 @@ class FakeVm:
         self.writable_sys = writable_sys
         self.has_ksu = has_ksu
         self.ksu_mod = False
+        self.ksu_hosts_mod = False
+        self.hosts_cmd = ''
         self.calls = []
         # pkg -> (apk_path, active, disabled, apex_no_uninstall)
         self.pkgs = {
@@ -82,10 +84,19 @@ class FakeVm:
                 return 0, 'RW_OK' if self.writable_sys else 'RW_FAIL'
             if 'mount -o remount,ro /' in cmd:
                 return 0, ''
+            if 'test -d ' + vm_debloat.KSU_HOSTS_MODULE in cmd:
+                return 0, 'YES' if self.ksu_hosts_mod else 'NO'
             if 'test -d ' + vm_debloat.KSU_MODULE in cmd:
                 return 0, 'YES' if self.ksu_mod else 'NO'
             if 'test -d /data/adb/modules' in cmd:
                 return 0, 'KSU' if self.has_ksu else 'NOKSU'
+            if 'rm -rf ' + vm_debloat.KSU_HOSTS_MODULE in cmd and 'system/etc/hosts' in cmd:
+                self.ksu_hosts_mod = True
+                self.hosts_cmd = cmd
+                return 0, ''
+            if 'rm -rf ' + vm_debloat.KSU_HOSTS_MODULE in cmd:
+                self.ksu_hosts_mod = False
+                return 0, ''
             if 'mknod ' in cmd:
                 self.ksu_mod = True
                 return 0, ''
@@ -198,6 +209,44 @@ class VmDebloatTests(unittest.TestCase):
         wout = self._run(['apply', '--system-disk', '-y'])
         self.assertIn('deleted  system-disk:', wout)
         self.assertTrue(any('rm -rf ' in c and 'com.mumu.store_overseas' in c for c in self.vms[0].calls))
+
+    def test_render_hosts_format(self):
+        text = vm_debloat.render_hosts()
+        self.assertIn('127.0.0.1       localhost', text)
+        self.assertIn('::1             ip6-localhost', text)
+        self.assertNotIn('\r', text)
+        for d in vm_debloat.HOSTS_BLOCKLIST:
+            self.assertIn('0.0.0.0 %s\n' % d, text)
+
+    def test_hosts_modes(self):
+        # No root -> clean Stop
+        with self.assertRaises(vm_debloat.Stop):
+            self._run(['apply', '--hosts'])
+        # Missing /data/adb/modules -> clean Stop
+        self.vms[0].root = True
+        self.vms[0].has_ksu = False
+        with self.assertRaises(vm_debloat.Stop):
+            self._run(['apply', '--hosts'])
+        # Dry run makes no mutations
+        self.vms[0].has_ksu = True
+        self.vms[0].calls.clear()
+        dout = self._run(['apply', '--hosts', '--dry-run'])
+        self.assertIn('dry-run  hosts', dout)
+        self.assertFalse(self.vms[0].ksu_hosts_mod)
+        # Apply installs mumu_vm_hosts without touching mumu_vm_debloat
+        self.vms[0].ksu_mod = True
+        out = self._run(['apply', '--hosts'])
+        self.assertIn('KernelSU hosts blocklist created', out)
+        self.assertTrue(self.vms[0].ksu_hosts_mod)
+        self.assertIn('api.mumuglobal.com', self.vms[0].hosts_cmd)
+        # Status reports installed
+        sout = self._run(['status', '--hosts'])
+        self.assertIn('mumu_vm_hosts: installed', sout)
+        # Restore removes only mumu_vm_hosts
+        rout = self._run(['restore', '--hosts'])
+        self.assertIn('removed  KernelSU hosts module', rout)
+        self.assertFalse(self.vms[0].ksu_hosts_mod)
+        self.assertTrue(self.vms[0].ksu_mod)
 
     def test_vm_index_filter(self):
         self.vms.append(FakeVm(1, 'Second', 16416))

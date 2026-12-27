@@ -110,9 +110,11 @@ debloat\location.bat -v 0         :: pre-select VM index 0
 debloat\vm_debloat.bat            :: remove MuMu bloat from running VMs via ADB
 debloat\vm_debloat.bat --system   :: complete system VM debloat (MuMu + AOSP/Google/telemetry)
 debloat\vm_debloat.bat --system --system-disk :: also remove system APKs via root/KernelSU module
-debloat\vm_debloat.bat --no-gms   :: also remove Play Store, GMS, and GSF (opt-in)
+debloat\vm_debloat.bat --hosts        :: install KernelSU systemless /system/etc/hosts blocklist
+debloat\vm_debloat.bat --no-gms       :: also remove Play Store, GMS, and GSF (opt-in)
 debloat\vm_debloat.bat status --system :: inspect in-VM package states without changing anything
 debloat\vm_debloat.bat restore --system :: re-enable / reinstall removed system packages
+debloat\vm_debloat.bat restore --hosts :: remove KernelSU hosts blocklist module
 ```
 
 Add `--root "D:\MuMuPlayer"` after any command if MuMuPlayer is not auto-detected from the Windows registry. Permanent deletion (`purge` / `--purge` / `--perma-delete`) prompts for confirmation unless `--yes` (`-y`) is passed and **cannot be undone** — only reinstalling or repairing MuMuPlayer restores deleted files.
@@ -120,7 +122,7 @@ Add `--root "D:\MuMuPlayer"` after any command if MuMuPlayer is not auto-detecte
 ## What Gets Changed
 
 - **Manager:** removes login/account prompts, avatar button, Remote Play, mobile app menu item, Feedback, FAQ, Message Center, Game Boost/Zone shortcuts, and the left sidebar; widens VM rows (`788` → `860`).
-- **Optional in-VM ADB debloat (`debloat\vm_debloat.bat`):** optional helper for running Android 15 VMs. Default mode removes MuMu/NetEase bloat (`com.mumu.store`, `com.mumu.acc`, `com.mumu.shared.sdk`, `com.netease.mumu.cloner`, `com.nemu.oaidmanager`, `com.nemu.nlp`, `com.android.chromium`). Add `--system` (`--full`) for a complete system VM debloat (AOSP/Google/telemetry apps, falling back to `pm disable-user` for APEX packages), `--no-gms` to opt in to removing Play Store/GMS/GSF, `--pkg <name>` for custom packages (core keyboard/launcher/WebView/root packages are protected), or `--system-disk` (`--root-purge`) to remove system APK dirs via root (deletes validated dirs on writable `/system`, or creates a reversible KernelSU whiteout module at `/data/adb/modules/mumu_vm_debloat` on read-only shared `system.vdi`).
+- **Optional in-VM ADB debloat (`debloat\vm_debloat.bat`):** optional helper for running Android 15 VMs. Default mode removes MuMu/NetEase bloat (`com.mumu.store`, `com.mumu.acc`, `com.mumu.shared.sdk`, `com.netease.mumu.cloner`, `com.nemu.oaidmanager`, `com.nemu.nlp`, `com.android.chromium`). Add `--system` (`--full`) for a complete system VM debloat (AOSP/Google/telemetry apps, falling back to `pm disable-user` for APEX packages), `--no-gms` to opt in to removing Play Store/GMS/GSF, `--pkg <name>` for custom packages (core keyboard/launcher/WebView/root packages are protected), `--system-disk` (`--root-purge`) to remove system APK dirs via root (deletes validated dirs on writable `/system`, or creates a reversible KernelSU whiteout module at `/data/adb/modules/mumu_vm_debloat` on read-only shared `system.vdi`), or `--hosts` to install a reversible KernelSU systemless `/system/etc/hosts` overlay at `/data/adb/modules/mumu_vm_hosts` blocking 22 MuMu/NetEase telemetry & ad domains.
 - **VM window:** removes Remote Control, Game Boost, Game Zone, Feedback, FAQ, and login/purchase pop-ups; replaces the nested Help Center submenu with a top-level **Problem diagnosis** item. Lightning Boost (fast start) stays enabled. Skips post-boot CEF warmup, removes `nx_device/15.0/shell/CefView` (~229 MB; keeps `QCefView.dll` for static import, so the Lua script editor / `BackWebQCefView` degrade cleanly), and hooks the built-in **Virtual Location** button ([src/open_location.s](src/open_location.s)) to launch the standalone `location.bat` window.
 - **Startup promo carousel removed (`startup-carousel`):** disables `StartupImageManager::fetchImageInfos_` (`v2/campaign/launcher/launching`) in Manager and VM, skips the VM startup image copy loop (`ShellWindow::updateStartupImage`), and forces `StartupBkWidget::updateCarouselBkImages` to use the clean default logo fallback.
 - **Manager promo/banners & TopNotice removed (`promo-banner`):** disables Manager `deviceBannerBtn` / `onBannerClicked`, `MembershipMarketingDialog`, and `MembershipMarketingEntryButton`; turns off `TopNotice` (`0x3a`) in both Manager and VM and skips `v2/top_notification` polling in VM.
@@ -136,8 +138,9 @@ Add `--root "D:\MuMuPlayer"` after any command if MuMuPlayer is not auto-detecte
 
 - Edited executables no longer match NetEase's digital signature (the certificate table is kept intact so MuMu's loader accepts them, but AV software may flag modified binaries).
 - **32-bit x86 apps** cannot get root on KernelSU 3.3.2 (upstream removed ia32 syscall hooks); MuMu's built-in 3.2.5 allowed it.
+- **Windows double-click `.apk` installs under KernelSU 3.3.2:** `Package installer` (`com.android.packageinstaller`, UID 1000) calls `su` to mount the Windows APK folder before staging and fails with *"There was a problem parsing the package"* unless granted Superuser (**KernelSU → Superuser → ⋮ → Show system apps → Package installer**). `adb install` works regardless.
 - Server-backed paid features (Remote Play, UU Game Booster, cloud translation) are unavailable.
-- Not included in this kit: `hosts` file rules or Windows firewall rules (in-VM app debloating is optional via `debloat\vm_debloat.bat`).
+- Not included in this kit: Windows `hosts` file rules or Windows firewall rules (in-VM app debloating and optional Android `/system/etc/hosts` blocking are available via `debloat\vm_debloat.bat` / `--hosts`).
 - Standalone Virtual Location uses OpenFreeMap vector tiles + Esri World Imagery satellite + OpenStreetMap Nominatim (no API key required).
 - Running a MuMu repair or update restores stock binaries and `system.vdi` — re-run `debloat\debloat.bat` and `debloat\kernelsu.bat` afterwards.
 

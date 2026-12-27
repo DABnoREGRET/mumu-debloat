@@ -2,6 +2,7 @@
 rem  vm_debloat.bat                       remove MuMu bloat from running VMs via ADB
 rem  vm_debloat.bat --system              complete system VM debloat (MuMu + AOSP/Google/telemetry)
 rem  vm_debloat.bat --system --system-disk  also remove system APKs via root / KernelSU module
+rem  vm_debloat.bat --hosts               install KernelSU systemless /system/etc/hosts blocklist
 rem  vm_debloat.bat status --system       show package state without changing anything
 rem  vm_debloat.bat restore --system      re-enable / reinstall removed system packages
 rem  vm_debloat.bat -v 0                  target only VM index 0

@@ -1,8 +1,8 @@
 """Optional ADB helper to debloat running MuMuPlayer Android 15 VMs. Python 3.8+, stdlib only.
 
-  vm_debloat.py status  [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk]
-  vm_debloat.py apply   [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--dry-run] [-y]
-  vm_debloat.py restore [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--dry-run]
+  vm_debloat.py status  [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts]
+  vm_debloat.py apply   [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--dry-run] [-y]
+  vm_debloat.py restore [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--dry-run]
 
 Tiers:
   default     MuMu/NetEase bloat only (store, acc, shared SDK, cloner, OAID, NLP, Chromium)
@@ -15,12 +15,41 @@ System partition mode (optional, requires root granted to Shell in KernelSU Mana
                   deletes validated APK dirs permanently (requires confirmation or -y). On a
                   read-only shared system.vdi with KernelSU, creates a reversible whiteout
                   module at /data/adb/modules/mumu_vm_debloat. Alias: --root-purge.
+  --hosts         Install a reversible KernelSU systemless /system/etc/hosts overlay at
+                  /data/adb/modules/mumu_vm_hosts blocking MuMu/NetEase telemetry & ad domains.
 """
 import argparse, json, os, re, shutil, subprocess, sys
 
 from debloat import Stop, confirm_purge, find_root
 
 KSU_MODULE = '/data/adb/modules/mumu_vm_debloat'
+KSU_HOSTS_MODULE = '/data/adb/modules/mumu_vm_hosts'
+HOSTS_BLOCKLIST = (
+    # MuMu Global / NetEase telemetry & ads
+    'api.mumuglobal.com',
+    'pro-api.mumuplayer.com',
+    'api.mumu.netease.com',
+    'api-pro.mumu.163.com',
+    'api.mumu.nie.netease.com',
+    'active.mumu.163.com',
+    'mumu-apk.fp.ps.netease.com',
+    'nemu.fp.ps.netease.com',
+    'sentry.netease.com',
+    'crash.nie.netease.com',
+    'stat.nie.netease.com',
+    'adl.netease.com',
+    'gvod.nie.netease.com',
+    'sensorsdata.analytics.netease.com',
+    'fcount-api.webapp.easebar.com',
+    'sigma-agentlog-a11xxna.proxima.nie.easebar.com',
+    'zsos-api.ntes53.netease.com',
+    'event.sc.gearupportal.com',
+    # Bundled third-party CN tracking SDKs
+    'oaid.wps.cn',
+    'log.immomo.com',
+    'track.tenjin.io',
+    'adash.man.aliyuncs.com',
+)
 ALLOWED_SYS_PARENTS = (
     'system/app',
     'system/priv-app',
@@ -221,9 +250,76 @@ def check_root(adb, dev):
     return 'uid=0(' in out
 
 
-def check_ksu_module(adb, dev):
-    _, out = run_tool(adb, '-s', dev, 'shell', 'su -c "test -d %s && echo YES || echo NO"' % KSU_MODULE)
+def render_hosts(domains=HOSTS_BLOCKLIST):
+    lines = [
+        '127.0.0.1       localhost',
+        '::1             ip6-localhost',
+        '',
+        '# MuMu / NetEase telemetry & ad blocking (managed by mumu-debloat)',
+    ]
+    lines.extend('0.0.0.0 %s' % d for d in domains)
+    return '\n'.join(lines) + '\n'
+
+
+def check_ksu_module(adb, dev, mod_path=KSU_MODULE):
+    _, out = run_tool(adb, '-s', dev, 'shell', 'su -c "test -d %s && echo YES || echo NO"' % mod_path)
     return 'YES' in out.splitlines()[-1:] if out else False
+
+
+def apply_hosts(adb, dev, dry_run=False):
+    if not check_root(adb, dev):
+        raise Stop(
+            '--hosts needs root access for Shell. '
+            'Open KernelSU Manager in the VM, grant superuser to Shell, and try again.'
+        )
+    _, ksu_out = run_tool(adb, '-s', dev, 'shell', 'su -c "test -d /data/adb/modules && echo KSU || echo NOKSU"')
+    if ksu_out.splitlines()[-1:] != ['KSU']:
+        raise Stop(
+            '/data/adb/modules was not found. '
+            'Enable KernelSU in VM settings and restart the VM first.'
+        )
+    if dry_run:
+        print('dry-run  hosts (%s): %d blocked domains' % (KSU_HOSTS_MODULE, len(HOSTS_BLOCKLIST)))
+        return
+    prop = (
+        'id=mumu_vm_hosts\n'
+        'name=MuMu VM Hosts Blocklist\n'
+        'version=1.0\n'
+        'versionCode=1\n'
+        'author=mumu-debloat\n'
+        'description=Systemless hosts blocklist for MuMu/NetEase telemetry and ads\n'
+    )
+    hosts_text = render_hosts()
+    script = [
+        'set -e',
+        'rm -rf %s' % KSU_HOSTS_MODULE,
+        'mkdir -p %s/system/etc' % KSU_HOSTS_MODULE,
+        "printf '%%s' %s > %s/module.prop" % (sh_quote(prop), KSU_HOSTS_MODULE),
+        "printf '%%s' %s > %s/system/etc/hosts" % (sh_quote(hosts_text), KSU_HOSTS_MODULE),
+        'chmod 0644 %s/module.prop %s/system/etc/hosts' % (KSU_HOSTS_MODULE, KSU_HOSTS_MODULE),
+        'chcon u:object_r:system_file:s0 %s/system/etc/hosts 2>/dev/null || true' % KSU_HOSTS_MODULE,
+    ]
+    _, out = run_tool(adb, '-s', dev, 'shell', 'su -c %s' % sh_quote('; '.join(script)))
+    if not check_ksu_module(adb, dev, KSU_HOSTS_MODULE):
+        raise Stop('failed to create KernelSU hosts module %s: %s' % (KSU_HOSTS_MODULE, out[:200]))
+    print('module   KernelSU hosts blocklist created at %s (%d domains; reboot VM to apply)' % (
+        KSU_HOSTS_MODULE, len(HOSTS_BLOCKLIST)))
+
+
+def restore_hosts(adb, dev, dry_run=False):
+    if not check_root(adb, dev):
+        raise Stop(
+            '--hosts restore needs root access for Shell. '
+            'Grant superuser to Shell in KernelSU Manager, then try again.'
+        )
+    if dry_run:
+        print('dry-run  remove KernelSU hosts module %s (if present)' % KSU_HOSTS_MODULE)
+        return
+    if check_ksu_module(adb, dev, KSU_HOSTS_MODULE):
+        run_tool(adb, '-s', dev, 'shell', 'su -c "rm -rf %s"' % KSU_HOSTS_MODULE)
+        print('removed  KernelSU hosts module %s (reboot VM to restore stock hosts)' % KSU_HOSTS_MODULE)
+    else:
+        print('ok       KernelSU hosts module %s: not installed' % KSU_HOSTS_MODULE)
 
 
 def apply_system_disk(adb, dev, targets, dry_run=False, yes=False):
@@ -259,7 +355,7 @@ def apply_system_disk(adb, dev, targets, dry_run=False, yes=False):
         return
 
     _, ksu_out = run_tool(adb, '-s', dev, 'shell', 'su -c "test -d /data/adb/modules && echo KSU || echo NOKSU"')
-    if 'KSU' not in ksu_out:
+    if ksu_out.splitlines()[-1:] != ['KSU']:
         raise Stop(
             'system partition is read-only and /data/adb/modules was not found. '
             'Install/enable KernelSU or switch the VM system disk to writable.'
@@ -303,7 +399,7 @@ def restore_system_disk(adb, dev, dry_run=False):
         print('ok       KernelSU module %s: not installed' % KSU_MODULE)
 
 
-def process_vm(adb, vm, mode, targets, system_disk=False, dry_run=False, yes=False):
+def process_vm(adb, vm, mode, targets, system_disk=False, hosts=False, dry_run=False, yes=False):
     idx = vm.get('index', '?')
     name = vm.get('name') or ('VM %s' % idx)
     dev = '%s:%s' % (vm.get('adb_host_ip') or '127.0.0.1', vm['adb_port'])
@@ -362,17 +458,27 @@ def process_vm(adb, vm, mode, targets, system_disk=False, dry_run=False, yes=Fal
     if mode == 'status':
         print('summary: %d active, %d disabled, %d removed, %d absent' % (
             counts['active'], counts['disabled'], counts['removed'], counts['absent']))
-        if system_disk:
+        if system_disk or hosts:
             if check_root(adb, dev):
-                has_mod = check_ksu_module(adb, dev)
-                print('root:    granted (KernelSU module %s: %s)' % (KSU_MODULE, 'installed' if has_mod else 'not installed'))
+                if system_disk:
+                    has_mod = check_ksu_module(adb, dev, KSU_MODULE)
+                    print('root:    granted (KernelSU module %s: %s)' % (KSU_MODULE, 'installed' if has_mod else 'not installed'))
+                if hosts:
+                    has_hosts = check_ksu_module(adb, dev, KSU_HOSTS_MODULE)
+                    print('hosts:   KernelSU module %s: %s' % (KSU_HOSTS_MODULE, 'installed' if has_hosts else 'not installed'))
             else:
-                print('root:    not granted to Shell (omit --system-disk for rootless ADB mode)')
-    elif system_disk:
-        if mode == 'apply':
-            apply_system_disk(adb, dev, targets, dry_run=dry_run, yes=yes)
-        elif mode == 'restore':
-            restore_system_disk(adb, dev, dry_run=dry_run)
+                print('root:    not granted to Shell (omit --system-disk/--hosts for rootless ADB mode)')
+    else:
+        if system_disk:
+            if mode == 'apply':
+                apply_system_disk(adb, dev, targets, dry_run=dry_run, yes=yes)
+            elif mode == 'restore':
+                restore_system_disk(adb, dev, dry_run=dry_run)
+        if hosts:
+            if mode == 'apply':
+                apply_hosts(adb, dev, dry_run=dry_run)
+            elif mode == 'restore':
+                restore_hosts(adb, dev, dry_run=dry_run)
     print()
 
 
@@ -388,6 +494,8 @@ def main():
     ap.add_argument('--pkg', action='append', default=[], help='extra package name to include (repeatable)')
     ap.add_argument('--system-disk', '--root-purge', dest='system_disk', action='store_true',
                     help='also remove system APK dirs via root/KernelSU (requires su granted to Shell)')
+    ap.add_argument('--hosts', action='store_true',
+                    help='install/remove reversible KernelSU systemless /system/etc/hosts blocklist')
     ap.add_argument('--dry-run', action='store_true', help='show what would change without modifying the VM')
     ap.add_argument('-y', '--yes', action='store_true', help='confirm permanent deletion without prompting')
     a = ap.parse_args()
@@ -400,7 +508,7 @@ def main():
     vms = list_running_vms(root, a.vms)
     print('MuMuPlayer in %s (%d target package%s)\n' % (root, len(targets), '' if len(targets) == 1 else 's'))
     for vm in vms:
-        process_vm(adb, vm, a.mode, targets, system_disk=a.system_disk, dry_run=a.dry_run, yes=a.yes)
+        process_vm(adb, vm, a.mode, targets, system_disk=a.system_disk, hosts=a.hosts, dry_run=a.dry_run, yes=a.yes)
     if a.mode != 'status':
         print('Done.')
 
