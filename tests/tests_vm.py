@@ -524,6 +524,88 @@ class VmDebloatTests(unittest.TestCase):
             self._run(['apply', '--base', '--system-disk'])
 
 
+class TestFixboot(unittest.TestCase):
+    OK = {'dynamic_low_frame_rate_limit': '50', 'max_frame_rate': '60', 'resolution_mode': 'tablet.2'}
+    BAD = {'dynamic_low_frame_rate_limit': '-1', 'max_frame_rate': '0', 'resolution_mode': 'custom',
+           'resolution_width.custom': '0.000000'}
+
+    def setUp(self):
+        def vm(i, proc, android, ms=0):
+            return {'index': str(i), 'android_version': '15.0', 'is_process_started': proc,
+                    'is_android_started': android, 'launch_time': ms}
+        self.vms = {'0': vm(0, True, True), '1': vm(1, False, False), '2': vm(2, True, False, 5000),
+                    '3': vm(3, True, False, 5000), '4': vm(4, True, False, 200000)}
+        self.cfg = {'0': dict(self.OK), '1': dict(self.BAD), '2': dict(self.BAD), '3': dict(self.OK), '4': dict(self.OK)}
+        self.calls, self.closing, self.boots = [], {}, True
+
+    def tool(self, exe, *a, timeout=90):
+        if a[0] == 'info':
+            for i in [i for i, n in self.closing.items() if n == 0]:
+                self.vms[i]['is_process_started'] = False
+            self.closing = {i: n - 1 for i, n in self.closing.items() if n}
+            return 0, json.dumps(self.vms)
+        i = a[2]
+        if a[0] == 'setting' and '-a' in a:
+            return 0, json.dumps(self.cfg[i])
+        self.calls.append(a)
+        if a[0] == 'setting':
+            self.cfg[i].update(zip(a[4::4], a[6::4]))
+        elif a[3] == 'shutdown':
+            self.closing[i] = 2
+        elif a[3] == 'launch' and not self.vms[i]['is_process_started']:
+            self.vms[i].update(is_process_started=True, is_android_started=self.boots)
+        return 0, '{"errcode": 0}'
+
+    def run_fix(self, root='root', **kw):
+        out, clock = io.StringIO(), iter(range(0, 100000, 5))
+        with mock.patch.object(vm_debloat, 'run_tool', side_effect=self.tool), \
+                mock.patch.object(vm_debloat, 'find_manager', return_value='mgr'), \
+                mock.patch.object(vm_debloat.time, 'sleep'), \
+                mock.patch.object(vm_debloat.time, 'monotonic', side_effect=lambda: next(clock)), redirect_stdout(out):
+            vm_debloat.fixboot(root, **kw)
+        return out.getvalue()
+
+    def test_fixes_bad_settings_and_restarts_only_stuck_vms(self):
+        self.run_fix()
+        self.assertEqual({c[2] for c in self.calls if c[0] == 'setting'}, {'1', '2'})
+        self.assertEqual({c[2] for c in self.calls if c[0] == 'control'}, {'2', '4'})
+        self.assertEqual(vm_debloat.fixboot_wants(self.cfg['2']), {})
+        self.assertTrue(self.vms['2']['is_android_started'])
+
+    def test_low_fps_alone_is_repaired_and_valid_values_kept(self):
+        self.assertEqual(vm_debloat.fixboot_wants(dict(self.OK, dynamic_low_frame_rate_limit='-1')),
+                         {'dynamic_low_frame_rate_limit': '50'})
+        self.assertEqual(vm_debloat.fixboot_wants({'dynamic_low_frame_rate_limit': '15', 'max_frame_rate': '120',
+                                                   'resolution_mode': 'custom', 'resolution_width.custom': '800.0'}), {})
+
+    def test_repairs_manager_defaults(self):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        path = os.path.join(root, 'configs', 'main', 'customer_config.json')
+        os.makedirs(os.path.dirname(path))
+        bad = {'setting': {'frame_setting': {'fps_limit_low': '-1'}, 'render': {'a': '1'}}}
+        with open(path, 'w') as f:
+            json.dump(bad, f)
+        with mock.patch.object(vm_debloat, 'running', return_value=['MuMuNxMain.exe']):
+            self.run_fix(root=root, dry_run=True)
+            with open(path) as f:
+                self.assertEqual(json.load(f), bad)
+            self.assertIn('exit MuMu from the tray', self.run_fix(root=root))
+            with open(path) as f:
+                self.assertEqual(json.load(f), {'setting': {'render': {'a': '1'}}})
+            self.assertNotIn('exit MuMu', self.run_fix(root=root))
+
+    def test_dry_run_filter_and_failure(self):
+        self.assertIn('restart', self.run_fix(indexes=['2'], dry_run=True))
+        self.assertEqual(self.calls, [])
+        with self.assertRaises(vm_debloat.Stop):
+            self.run_fix(indexes=['9'])
+        self.boots = False
+        with self.assertRaises(vm_debloat.Stop):
+            self.run_fix(indexes=['2'])
+        self.assertEqual({c[2] for c in self.calls}, {'2'})
+
+
 if __name__ == '__main__':
     res = unittest.main(verbosity=2, exit=False)
     sys.exit(0 if res.result.wasSuccessful() else 1)

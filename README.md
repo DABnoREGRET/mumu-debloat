@@ -117,6 +117,7 @@ debloat\vm_debloat.bat --all          :: --system --keyboard --ksu-modules --hos
 debloat\vm_debloat.bat --base --all   :: patch base system.vdi so new VMs default to everything
 debloat\vm_debloat.bat status --base  :: inspect base system.vdi provisioning payload
 debloat\vm_debloat.bat restore --base :: clear base system.vdi provisioning payload
+debloat\vm_debloat.bat fixboot       :: fix new VMs that hang on first boot, and the bad defaults they inherit
 debloat\vm_debloat.bat --no-gms       :: also remove Play Store, GMS, and GSF (opt-in)
 debloat\vm_debloat.bat status --system :: inspect in-VM package states without changing anything
 debloat\vm_debloat.bat restore --system :: re-enable / reinstall removed system packages
@@ -194,9 +195,9 @@ src/
   open_location.s            x86-64 assembly source for hooking Virtual Location to location.bat
   build_sentry_stub.py       Pure-Python PE32+ builder for debloat/sentry_stub.dll
 tests/
-  tests.py                   Debloat scenario & crash-recovery test suite (14 tests)
+  tests.py                   Debloat scenario & crash-recovery test suite (17 tests)
   tests_ksu.py               KernelSU VDI patch & crash-recovery test suite (8 tests)
-  tests_vm.py                ADB VM debloat helper unit test suite (8 tests)
+  tests_vm.py                ADB VM debloat helper unit test suite (18 tests)
 ```
 
 ## License

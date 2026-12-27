@@ -25,6 +25,7 @@ Needs Python 3.8+ and MuMuPlayer closed (VM shut down + exited from tray).
   vm_debloat.bat --no-gms  also remove Play Store, GMS, and GSF (opt-in)
   vm_debloat.bat status --system  show in-VM package states without changing anything
   vm_debloat.bat restore --system  re-enable / reinstall removed system packages
+  vm_debloat.bat fixboot  fix new VMs that hang on first boot (debloat.bat repairs their defaults too)
 
 Add  --root "D:\MuMuPlayer"  after any command if MuMu is not auto-detected.
 Run debloat.bat as Administrator to stop/kill remote processes and delete MuMuPlayerRemoteService.

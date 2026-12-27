@@ -141,6 +141,16 @@ def purge_mode():
     ok(run('purge',r,'--yes')[0]==0,'second purge idempotent')
     ok(run('restore',r)[0]==0,'restore after purge must not crash')
 @test
+def vm_defaults():
+    r=tree('vmdef'); rel='configs/main/customer_config.json'
+    good={'customer':{'a':'\u00e9'},'setting':{'render':{'mode':'x'},'frame_setting':{'fps_limit_low':'15','desired_framerate':'60'},'resolution':{'current':'1600.0:900.0:240.0'}}}
+    bad=json.loads(json.dumps(good)); bad['setting'].update(frame_setting={'fps_limit_low':'-1','desired_framerate':'0'},resolution={'current':'0.000000:0.000000:0.000000'})
+    q=put(r,rel,json.dumps(bad).encode()); b=open(q,'rb').read()
+    rc,o=run('status',r); ok('drop invalid frame_setting, resolution' in o and open(q,'rb').read()==b,o)
+    rc,o=run('apply',r); ok(rc==0,o); c=json.load(open(q,encoding='utf-8')); ok(c=={'customer':good['customer'],'setting':{'render':{'mode':'x'}}},c)
+    b=open(q,'rb').read(); ok(run('apply',r)[0]==0 and run('restore',r)[0]==0 and open(q,'rb').read()==b)
+    for t in (json.dumps(good).encode(),b'{"setting":{}}',b'{broken'): put(r,rel,t); run('apply',r); ok(open(q,'rb').read()==t,t)
+@test
 def apply_purge():
     r=tree('apply_p'); a=snap(r,True); bk=os.path.join(r,'debloat_backup')
     rc,o=run('apply',r,'--purge'); ok(rc==1 and snap(r,True)==a,'must refuse without --yes: '+o)

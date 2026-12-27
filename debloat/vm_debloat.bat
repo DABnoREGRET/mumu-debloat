@@ -8,6 +8,7 @@ rem  vm_debloat.bat --ksu-modules         install KernelSU module stack from deb
 rem  vm_debloat.bat --base --all          patch base system.vdi so new VMs get everything by default
 rem  vm_debloat.bat status --base         inspect base system.vdi provisioning payload
 rem  vm_debloat.bat restore --base        clear base system.vdi provisioning payload
+rem  vm_debloat.bat fixboot              rescue new VMs that hang on first boot
 rem  vm_debloat.bat status --system       show package state without changing anything
 rem  vm_debloat.bat restore --system      re-enable / reinstall removed system packages
 rem  vm_debloat.bat -v 0                  target only VM index 0

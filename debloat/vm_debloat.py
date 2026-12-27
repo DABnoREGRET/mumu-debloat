@@ -3,6 +3,7 @@
   vm_debloat.py status  [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--ksu-modules] [--all] [--base]
   vm_debloat.py apply   [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--ksu-modules] [--all] [--base] [--dry-run] [-y]
   vm_debloat.py restore [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--ksu-modules] [--all] [--base] [--dry-run]
+  vm_debloat.py fixboot [--root DIR] [-v IDX] [--dry-run]  rescue new VMs that hang on first boot
 
 Tiers:
   default     MuMu/NetEase bloat only (store, acc, shared SDK, cloner, OAID, NLP, Chromium)
@@ -27,10 +28,14 @@ Optional replacements & root features (root flags require su granted to Shell in
   --base          Write/inspect/clear the provisioning payload inside base system.vdi (partition 8)
                   so newly created VMs default to the selected features (requires debloat\\kernelsu.bat
                   applied and MuMuPlayer closed; no ADB or running VM needed).
+  fixboot         Fix new VMs that hang on first boot. They inherit a low-fps limit of -1 from a bad
+                  configs/main/customer_config.json, eat all RAM and swap, and reset in a loop. fixboot
+                  repairs that file, so later VMs are fine, then repairs the VMs that already have the
+                  bad values through MuMuManager and restarts those stuck in boot. Valid settings are kept.
 """
 import argparse, glob, hashlib, io, json, os, re, shutil, subprocess, sys, tarfile, tempfile, time, urllib.request
 
-from debloat import HERE, Stop, confirm_purge, find_root, running, writable
+from debloat import HERE, Stop, confirm_purge, find_root, fix_vm_defaults, running, writable
 from kernelsu import HELPERS, Patch, Vdi, find_base_partition, kind as ksu_kind
 
 BASE_MAGIC = 'MUMUBASE1'
@@ -241,17 +246,25 @@ def run_tool(exe, *args, timeout=90):
     return r.returncode, (r.stdout + r.stderr).decode('utf-8', 'replace').replace('\r', '').strip()
 
 
-def list_running_vms(root, wanted=None):
+def find_manager(root):
     mgr = os.path.join(root, 'nx_main', 'MuMuManager.exe')
     if not os.path.isfile(mgr):
         raise Stop('MuMuManager.exe not found in %s' % os.path.dirname(mgr))
-    rc, out = run_tool(mgr, 'info', '-v', 'all')
+    return mgr
+
+
+def list_vms(root):
+    rc, out = run_tool(find_manager(root), 'info', '-v', 'all')
     try:
         data = json.loads(out)
     except ValueError:
         raise Stop('MuMuManager gave no VM list: %s' % out[:200])
     vms = [data] if isinstance(data, dict) and 'index' in data else list(data.values()) if isinstance(data, dict) else []
-    up = [v for v in vms if isinstance(v, dict) and v.get('is_android_started') and v.get('adb_port')]
+    return [v for v in vms if isinstance(v, dict)]
+
+
+def list_running_vms(root, wanted=None):
+    up = [v for v in list_vms(root) if v.get('is_android_started') and v.get('adb_port')]
     if wanted:
         want = {str(w) for w in wanted}
         up = [v for v in up if str(v.get('index')) in want]
@@ -1156,9 +1169,96 @@ def restore_base(root, dry_run=False):
         print('cleared  %s: removed base payload header (id=%s)' % (name, meta['id']))
 
 
+# --- fixboot: rescue new VMs that hang on first boot --------------------------
+# Source of the bad values: see debloat.fix_vm_defaults. With dynamic_low_frame_rate_limit
+# (renderer.fps_limit_low) at -1 the guest fills RAM and the 8 GB swap in ota.vdi and resets in a loop.
+# VMs launched before that repair keep their own bad copy. It is fixed through MuMuManager, because a
+# running MuMu keeps VM settings in memory and overwrites edits made to the VM config files.
+FIXBOOT_HUNG_MS = 90000
+
+
+def fixboot_wants(cfg):
+    def bad(key):
+        try:
+            return float(cfg.get(key)) <= 0
+        except (TypeError, ValueError):
+            return True
+    want = {}
+    if bad('dynamic_low_frame_rate_limit'):
+        want['dynamic_low_frame_rate_limit'] = '50'
+    if bad('max_frame_rate'):
+        want['max_frame_rate'] = '60'
+    if cfg.get('resolution_mode') == 'custom' and bad('resolution_width.custom'):
+        want['resolution_mode'] = 'tablet.2'
+    return want
+
+
+def fixboot(root, indexes=None, dry_run=False):
+    mgr = find_manager(root)
+
+    def call(*args):
+        out = run_tool(mgr, *args)[1]
+        try:
+            return json.loads(out)
+        except ValueError:
+            raise Stop('MuMuManager %s failed: %s' % (' '.join(args), out[:200]))
+
+    def wait(todo, done, secs):
+        """Poll until done(info) holds for every index in todo; returns the ones that never got there."""
+        end = time.monotonic() + secs
+        while todo:
+            cur = {str(v.get('index')): v for v in list_vms(root)}
+            todo = [i for i in todo if not done(cur.get(i, {}))]
+            if not todo or time.monotonic() > end:
+                break
+            time.sleep(2)
+        return todo
+
+    lines = fix_vm_defaults(root, not dry_run)
+    print('\n'.join(lines))
+    if any(l.startswith('edit') for l in lines) and any('nxmain' in p.lower() for p in running(root, set())):
+        print('note:    exit MuMu from the tray and start it again, or it may save its old copy over this.')
+    vms = {str(v['index']): v for v in list_vms(root) if str(v.get('android_version', '')).startswith('15')}
+    if indexes:
+        miss = [str(i) for i in indexes if str(i) not in vms]
+        if miss:
+            raise Stop('no Android 15 VM with index %s' % ', '.join(miss))
+        vms = {str(i): vms[str(i)] for i in indexes}
+    hung = []
+    for i, vm in vms.items():
+        want = fixboot_wants(call('setting', '-v', i, '-a'))
+        stuck = vm.get('is_process_started') and not vm.get('is_android_started') and (
+            want or vm.get('launch_time', 0) > FIXBOOT_HUNG_MS)
+        text = ', '.join('%s=%s' % kv for kv in want.items()) or 'settings already valid'
+        if dry_run:
+            print('dry-run  VM %s: %s%s' % (i, text, ' + restart (stuck in boot)' if stuck else ''))
+            continue
+        if want:
+            call('setting', '-v', i, *[x for k, v in want.items() for x in ('-k', k, '-val', v)])
+            left = fixboot_wants(call('setting', '-v', i, '-a'))
+            if left:
+                raise Stop('VM %s did not keep %s' % (i, ', '.join(left)))
+        print('%s VM %s: %s' % ('fixed   ' if want else 'ok      ', i, text))
+        if stuck:
+            hung.append(i)
+    for i in hung:
+        call('control', '-v', i, 'shutdown')
+    # a launch sent while the VM is still closing is silently ignored
+    alive = wait(hung, lambda v: not v.get('is_process_started'), 40)
+    hung = [i for i in hung if i not in alive]
+    for i in hung:
+        call('control', '-v', i, 'launch')
+        print('restart  VM %s: waiting for Android' % i)
+    dead = wait(hung, lambda v: v.get('is_android_started'), 120)
+    for i in hung:
+        print('%s VM %s' % ('STUCK   ' if i in dead else 'booted  ', i))
+    if alive or dead:
+        raise Stop('VM %s still not running normally.' % ', '.join(alive + dead))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('mode', nargs='?', default='status', choices=('status', 'apply', 'restore'))
+    ap.add_argument('mode', nargs='?', default='status', choices=('status', 'apply', 'restore', 'fixboot'))
     ap.add_argument('--root', help='MuMuPlayer folder (default: found from the registry)')
     ap.add_argument('-v', '--vm', action='append', dest='vms', help='target VM index (repeatable; default: all running)')
     ap.add_argument('--system', '--full', dest='system', action='store_true',
@@ -1186,6 +1286,14 @@ def main():
     ap.add_argument('--dry-run', action='store_true', help='show what would change without modifying the VM')
     ap.add_argument('-y', '--yes', action='store_true', help='confirm permanent deletion without prompting')
     a = ap.parse_args()
+    if a.mode == 'fixboot':
+        if a.base:
+            raise Stop('--base cannot be combined with fixboot (fixboot changes VM settings, not the base image).')
+        root = find_root(a.root)
+        print('MuMuPlayer in %s (fixboot: rescue VMs that hang on first boot)\n' % root)
+        fixboot(root, indexes=a.vms, dry_run=a.dry_run)
+        print('\nDone.')
+        return
 
     if a.all:
         a.system = True
