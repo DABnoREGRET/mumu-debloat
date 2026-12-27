@@ -18,10 +18,10 @@ Optional replacements & root features (root flags require su granted to Shell in
   --keyboard      Install Fcitx5-android 0.1.3 (x86_64), verify it active, set
                   show_ime_with_hard_keyboard=0, then disable Sogou keyboard.
                   Use --keyboard-apk PATH to supply a local APK.
-  --launcher      Install Lawnchair 15 Beta 3 (v15.0.0-beta3.0), platform-signed in a temp dir
-                  and bind-mounted over the factory Lawnchair APK via KernelSU (requires java
-                  and openssl). Restarts zygote and verifies HOME role & shortcut binding.
-                  Use --launcher-apk PATH to supply a local unsigned APK.
+  --launcher      Install Lawnchair 16 Nightly (app.lawnchair.nightly) side-by-side as the
+                  default HOME launcher, keeping stock app.lawnchair untouched for Android 15
+                  QuickStep/Recents/Back/Home (rootless, no re-signing needed).
+                  Use --launcher-apk PATH to supply a local APK.
   --ksu-modules   Install/manage the KernelSU module stack from debloat/ksu_modules.json
                   (override with --ksu-template PATH; add --force to reinstall existing).
   --hosts         Block 22 MuMu/NetEase telemetry & ad domains. If bindhosts is installed,
@@ -57,15 +57,10 @@ FCITX5_APK_NAME = 'org.fcitx.fcitx5.android-0.1.3-0-g048f581c-x86_64-release.apk
 FCITX5_URL = 'https://github.com/fcitx5-android/fcitx5-android/releases/download/0.1.3/org.fcitx.fcitx5.android-0.1.3-0-g048f581c-x86_64-release.apk'
 FCITX5_SHA256 = 'aaeb569fc3e9e8ec532b0ea33be39ce77b143c8add824d172f17356ddc3b9ed2'
 
-LAWNCHAIR_PKG = 'app.lawnchair'
-LAWNCHAIR_APK_NAME = 'Lawnchair.15.0.0.Beta.3.0.apk'
-LAWNCHAIR_SIGNED_NAME = 'Lawnchair.15.0.0.Beta.3.0-platform-signed.apk'
-LAWNCHAIR_URL = 'https://github.com/LawnchairLauncher/lawnchair/releases/download/v15.0.0-beta3.0/Lawnchair.15.0.0.Beta.3.0.apk'
-LAWNCHAIR_SHA256 = 'd4200d0985169fd79ba1bd225d653f2a2fe7b50aa07cb0d05ca64c7623f86059'
-UBER_SIGNER_URL = 'https://github.com/patrickfav/uber-apk-signer/releases/download/v1.3.0/uber-apk-signer-1.3.0.jar'
-AOSP_PLATFORM_PK8_URL = 'https://raw.githubusercontent.com/aosp-mirror/platform_build/master/target/product/security/platform.pk8'
-AOSP_PLATFORM_PK8_SHA256 = '1ad8ef556870edb70f69a9d3c112544c07de5162ba440d84d33f8bb0c5962875'
-AOSP_PLATFORM_PEM_URL = 'https://raw.githubusercontent.com/aosp-mirror/platform_build/master/target/product/security/platform.x509.pem'
+LAWNCHAIR_STOCK_PKG = 'app.lawnchair'
+LAWNCHAIR16_PKG = 'app.lawnchair.nightly'
+LAWNCHAIR16_RELEASE_API = 'https://api.github.com/repos/LawnchairLauncher/lawnchair/releases/tags/nightly'
+LAWNCHAIR16_ASSET_RE = re.compile(r'^Lawnchair\.Debug\.16-dev\.Nightly-.*\.apk$')
 
 DEFAULT_KSU_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ksu_modules.json')
 SAFE_ID_RE = re.compile(r'^[A-Za-z0-9._-]+$')
@@ -250,21 +245,6 @@ def find_adb(root):
         if os.path.isfile(p):
             return p
     return shutil.which('adb') or shutil.which('adb.exe')
-
-
-def find_openssl():
-    p = shutil.which('openssl') or shutil.which('openssl.exe')
-    if p:
-        return p
-    if os.name == 'nt':
-        for cand in (
-            r'C:\Program Files\Git\usr\bin\openssl.exe',
-            r'C:\Program Files\Git\mingw64\bin\openssl.exe',
-            r'C:\Program Files (x86)\Git\usr\bin\openssl.exe',
-        ):
-            if os.path.isfile(cand):
-                return cand
-    return None
 
 
 def run_tool(exe, *args, timeout=90):
@@ -625,201 +605,68 @@ def restore_keyboard(adb, dev, dry_run=False):
         print('restored keyboard: %s enabled (IME id not found)' % SOGOU_PKG)
 
 
-def detect_launcher_apk(adb, dev):
-    _, out = run_tool(adb, '-s', dev, 'shell', 'pm path %s' % LAWNCHAIR_PKG)
-    for line in out.splitlines():
-        line = line.strip()
-        if line.startswith('package:/system/priv-app/') and line.endswith('.apk'):
-            return line[8:]
-    raise Stop('could not locate factory Lawnchair APK under /system/priv-app/.')
+def resolve_lawnchair16_url():
+    data = json.loads(http_get_bytes(LAWNCHAIR16_RELEASE_API).decode('utf-8'))
+    for asset in data.get('assets') or ():
+        name = asset.get('name', '')
+        if LAWNCHAIR16_ASSET_RE.match(name):
+            return name, asset['browser_download_url']
+    raise Stop('no Lawnchair 16 Nightly APK found in release metadata.')
 
 
-def sign_platform_apk(unsigned_apk, signed_apk, cache_dir):
-    java = shutil.which('java') or shutil.which('java.exe')
-    if not java:
-        raise Stop('--launcher requires java in PATH to platform-sign Lawnchair.')
-    openssl = find_openssl()
-    if not openssl:
-        raise Stop('--launcher requires openssl in PATH to pack the AOSP test platform key.')
-    jar = download_cached(UBER_SIGNER_URL, cache_dir, 'uber-apk-signer-1.3.0.jar')
-    cert = download_cached(AOSP_PLATFORM_PEM_URL, cache_dir, 'platform.x509.pem')
-    with tempfile.TemporaryDirectory(prefix='mumu-sign-') as work:
-        pk8 = os.path.join(work, 'platform.pk8')
-        pem_key = os.path.join(work, 'platform.key.pem')
-        p12 = os.path.join(work, 'platform.p12')
-        out_dir = os.path.join(work, 'out')
-        os.makedirs(out_dir, exist_ok=True)
-        pk8_bytes = http_get_bytes(AOSP_PLATFORM_PK8_URL)
-        if hashlib.sha256(pk8_bytes).hexdigest() != AOSP_PLATFORM_PK8_SHA256:
-            raise Stop('downloaded AOSP platform.pk8 failed SHA-256 verification.')
-        with open(pk8, 'wb') as f:
-            f.write(pk8_bytes)
-        rc, out = run_tool(openssl, 'pkcs8', '-inform', 'DER', '-nocrypt', '-in', pk8, '-out', pem_key)
-        if rc != 0:
-            raise Stop('openssl pkcs8 failed: %s' % out[:200])
-        rc, out = run_tool(openssl, 'pkcs12', '-export', '-in', cert, '-inkey', pem_key,
-                           '-out', p12, '-name', 'platform', '-passout', 'pass:android')
-        if rc != 0:
-            rc, out = run_tool(openssl, 'pkcs12', '-legacy', '-export', '-in', cert, '-inkey', pem_key,
-                               '-out', p12, '-name', 'platform', '-passout', 'pass:android')
-            if rc != 0:
-                raise Stop('openssl pkcs12 failed: %s' % out[:200])
-        rc, out = run_tool(java, '-jar', jar, '-a', unsigned_apk, '--ks', p12,
-                           '--ksAlias', 'platform', '--ksPass', 'android', '--ksKeyPass', 'android',
-                           '--allowResign', '-o', out_dir, timeout=300)
-        if rc != 0:
-            raise Stop('uber-apk-signer failed: %s' % out[:250])
-        produced = [os.path.join(out_dir, n) for n in os.listdir(out_dir) if n.endswith('.apk')]
-        if not produced:
-            raise Stop('uber-apk-signer did not produce a signed APK.')
-        os.makedirs(os.path.dirname(signed_apk), exist_ok=True)
-        shutil.copy2(produced[0], signed_apk)
-    return signed_apk
-
-
-def restart_and_verify_launcher(adb, dev, timeout_ready=90, timeout_home=30):
-    _, prev = run_tool(adb, '-s', dev, 'shell', 'pidof system_server')
-    prev_pid = prev.strip()
-    run_tool(adb, '-s', dev, 'shell', 'su -c "rm -rf /data/system/package_cache/* /data/dalvik-cache/*/*Lawnchair*; setprop ctl.restart zygote"')
-    deadline = time.time() + timeout_ready
-    ready = False
-    while time.time() < deadline:
-        run_tool(adb, 'connect', dev, timeout=5)
-        rc_s, spid = run_tool(adb, '-s', dev, 'shell', 'pidof system_server', timeout=5)
-        rc_b, boot = run_tool(adb, '-s', dev, 'shell', 'getprop sys.boot_completed', timeout=5)
-        rc_p, ppath = run_tool(adb, '-s', dev, 'shell', 'cmd package path %s' % LAWNCHAIR_PKG, timeout=5)
-        if (rc_s == 0 and spid.strip().isdigit() and spid.strip() != prev_pid
-                and rc_b == 0 and boot.strip() == '1'
-                and rc_p == 0 and ppath.strip().startswith('package:')):
-            ready = True
-            break
-        time.sleep(1)
-    if not ready:
-        raise Stop('Android did not finish restarting zygote within %ds.' % timeout_ready)
-    run_tool(adb, '-s', dev, 'shell', 'cmd package install-existing --user 0 %s' % LAWNCHAIR_PKG)
-    run_tool(adb, '-s', dev, 'shell', 'pm enable --user 0 %s' % LAWNCHAIR_PKG)
-    run_tool(adb, '-s', dev, 'shell', 'cmd role add-role-holder --user 0 android.app.role.HOME %s' % LAWNCHAIR_PKG)
-    run_tool(adb, '-s', dev, 'shell', 'am start -a android.intent.action.MAIN -c android.intent.category.HOME')
-    home_deadline = time.time() + timeout_home
-    while time.time() < home_deadline:
-        _, role = run_tool(adb, '-s', dev, 'shell', 'cmd role get-role-holders --user 0 android.app.role.HOME', timeout=5)
-        _, lpid = run_tool(adb, '-s', dev, 'shell', 'pidof %s' % LAWNCHAIR_PKG, timeout=5)
-        if LAWNCHAIR_PKG in role.split() and lpid.strip():
-            _, res = run_tool(adb, '-s', dev, 'shell',
-                              'cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME',
-                              timeout=5)
-            if LAWNCHAIR_PKG in res:
-                return
-        time.sleep(1)
-    raise Stop('Lawnchair did not acquire HOME role and start within %ds.' % timeout_home)
-
-
-def status_launcher(adb, dev):
+def status_launcher(adb, dev, all_pkgs, act_pkgs, dis_pkgs):
     _, role = run_tool(adb, '-s', dev, 'shell', 'cmd role get-role-holders --user 0 android.app.role.HOME')
-    has_mod = check_ksu_module(adb, dev, KSU_LAUNCHER_MODULE) if check_root(adb, dev) else None
-    mod_txt = 'unknown (no root)' if has_mod is None else ('installed' if has_mod else 'stock')
-    print('launcher: HOME=%s | KernelSU overlay=%s' % (role.strip() or '(none)', mod_txt))
+    lc16 = classify(LAWNCHAIR16_PKG, all_pkgs, act_pkgs, dis_pkgs)
+    stock = classify(LAWNCHAIR_STOCK_PKG, all_pkgs, act_pkgs, dis_pkgs)
+    print('launcher: HOME=%s | Lawnchair16=%s | StockQuickStep=%s' % (role.strip() or '(none)', lc16, stock))
 
 
 def apply_launcher(adb, dev, cache_dir, apk_path=None, dry_run=False):
-    if not check_root(adb, dev):
-        raise Stop(
-            '--launcher needs root access for Shell. '
-            'Open KernelSU Manager in the VM, grant superuser to Shell, and try again.'
-        )
-    if not check_ksu_dir(adb, dev, '/data/adb/modules'):
-        raise Stop('/data/adb/modules was not found. Enable KernelSU in VM settings and restart the VM first.')
-    target = detect_launcher_apk(adb, dev)
-    rel_target = target[len('/system/priv-app/'):]
-    mod_apk = '%s/system/priv-app/%s' % (KSU_LAUNCHER_MODULE, rel_target)
     if dry_run:
-        src = apk_path or LAWNCHAIR_URL
-        print('dry-run  launcher: sign %s and bind-mount over %s via %s' % (src, target, KSU_LAUNCHER_MODULE))
+        src = apk_path or LAWNCHAIR16_RELEASE_API
+        print('dry-run  launcher: install %s (%s) side-by-side and set HOME role (keeps %s for Recents)' % (
+            LAWNCHAIR16_PKG, src, LAWNCHAIR_STOCK_PKG))
         return
-    unsigned = os.path.abspath(apk_path) if apk_path else download_cached(
-        LAWNCHAIR_URL, cache_dir, LAWNCHAIR_APK_NAME, expected_sha256=LAWNCHAIR_SHA256)
-    if not os.path.isfile(unsigned):
-        raise Stop('Lawnchair APK not found: %s' % unsigned)
-    signed = os.path.join(cache_dir, LAWNCHAIR_SIGNED_NAME)
-    if not os.path.isfile(signed) or os.path.getsize(signed) == 0:
-        sign_platform_apk(unsigned, signed, cache_dir)
-    expected_sha = sha256_file(signed)
-    staging = '/data/local/tmp/mumu_lawnchair.apk'
-    try:
-        rc, out = run_tool(adb, '-s', dev, 'push', signed, staging, timeout=180)
-        if rc != 0:
-            raise Stop('failed to push signed Lawnchair APK: %s' % out[:200])
-        prop = (
-            'id=mumu_vm_launcher\n'
-            'name=Lawnchair 15 (mumu-debloat)\n'
-            'version=15.0.0-beta3.0\n'
-            'versionCode=1500020300\n'
-            'author=Lawnchair\n'
-            'description=Platform-signed Lawnchair bind-mounted over factory launcher\n'
-        )
-        target_oat = target.rsplit('/', 1)[0] + '/oat'
-        empty_dir = '%s/empty' % KSU_LAUNCHER_MODULE
-        hook = (
-            "#!/system/bin/sh\n"
-            "[ -f %s ] && mount -o bind %s %s\n"
-            "[ -d %s ] && [ -d %s ] && mount -o bind %s %s\n"
-        ) % (
-            sh_quote(mod_apk), sh_quote(mod_apk), sh_quote(target),
-            sh_quote(target_oat), sh_quote(empty_dir), sh_quote(empty_dir), sh_quote(target_oat),
-        )
-        mod_dir = mod_apk.rsplit('/', 1)[0]
-        script = [
-            'set -e',
-            'mkdir -p %s %s /data/adb/post-fs-data.d' % (sh_quote(mod_dir), sh_quote(empty_dir)),
-            'chmod 0755 %s' % sh_quote(empty_dir),
-            'chcon u:object_r:system_file:s0 %s 2>/dev/null || true' % sh_quote(empty_dir),
-            'touch %s/skip_mount' % KSU_LAUNCHER_MODULE,
-            "printf '%%s' %s > %s/module.prop" % (sh_quote(prop), KSU_LAUNCHER_MODULE),
-            'cp %s %s.new' % (sh_quote(staging), sh_quote(mod_apk)),
-            'chmod 0644 %s.new' % sh_quote(mod_apk),
-            'chcon u:object_r:system_file:s0 %s.new 2>/dev/null || true' % sh_quote(mod_apk),
-            'umount %s 2>/dev/null || true' % sh_quote(target),
-            'umount %s 2>/dev/null || true' % sh_quote(target_oat),
-            'mv -f %s.new %s' % (sh_quote(mod_apk), sh_quote(mod_apk)),
-            'mount -o bind %s %s' % (sh_quote(mod_apk), sh_quote(target)),
-            '[ -d %s ] && mount -o bind %s %s || true' % (sh_quote(target_oat), sh_quote(empty_dir), sh_quote(target_oat)),
-            "printf '%%s' %s > %s" % (sh_quote(hook), KSU_LAUNCHER_HOOK),
-            'chmod 0755 %s' % KSU_LAUNCHER_HOOK,
-        ]
-        rc, out = run_tool(adb, '-s', dev, 'shell', 'su -c %s' % sh_quote('; '.join(script)))
-        if rc != 0:
-            raise Stop('failed to install Lawnchair overlay: %s' % out[:250])
-        _, h_out = run_tool(adb, '-s', dev, 'shell', 'su -c "sha256sum %s"' % sh_quote(target))
-        actual_sha = (h_out.split() or [''])[0]
-        if actual_sha != expected_sha:
-            raise Stop('mounted Lawnchair checksum mismatch (%s != %s)' % (actual_sha[:12], expected_sha[:12]))
-    finally:
-        run_tool(adb, '-s', dev, 'shell', 'rm -f %s' % sh_quote(staging))
-    restart_and_verify_launcher(adb, dev)
-    print('launcher Lawnchair 15 Beta 3 active and HOME role verified')
+    if apk_path:
+        local_apk = os.path.abspath(apk_path)
+    else:
+        fname, url = resolve_lawnchair16_url()
+        local_apk = download_cached(url, cache_dir, fname, timeout=180)
+    if not os.path.isfile(local_apk):
+        raise Stop('Lawnchair 16 APK not found: %s' % local_apk)
+    _, out = run_tool(adb, '-s', dev, 'install', '-r', local_apk, timeout=180)
+    if 'Success' not in out:
+        raise Stop('Lawnchair 16 install failed: %s' % out[:200])
+    print('install  Lawnchair 16 Nightly (%s)' % os.path.basename(local_apk))
+    for _ in range(5):
+        run_tool(adb, '-s', dev, 'shell', 'cmd role add-role-holder --user 0 android.app.role.HOME %s' % LAWNCHAIR16_PKG)
+        _, role = run_tool(adb, '-s', dev, 'shell', 'cmd role get-role-holders --user 0 android.app.role.HOME')
+        if LAWNCHAIR16_PKG in role.split():
+            break
+        time.sleep(1)
+    else:
+        raise Stop('Lawnchair 16 Nightly installed, but failed to acquire HOME role.')
+    run_tool(adb, '-s', dev, 'shell', 'am start -a android.intent.action.MAIN -c android.intent.category.HOME')
+    print('launcher Lawnchair 16 Nightly active as HOME (stock %s kept for Recents/Back/Home)' % LAWNCHAIR_STOCK_PKG)
 
 
 def restore_launcher(adb, dev, dry_run=False):
-    if not check_root(adb, dev):
-        raise Stop(
-            '--launcher restore needs root access for Shell. '
-            'Grant superuser to Shell in KernelSU Manager, then try again.'
-        )
     if dry_run:
-        print('dry-run  launcher: unmount overlay, remove %s and %s, restart zygote' % (
-            KSU_LAUNCHER_MODULE, KSU_LAUNCHER_HOOK))
+        print('dry-run  launcher: set HOME to %s, uninstall %s, remove legacy overlay if present' % (
+            LAWNCHAIR_STOCK_PKG, LAWNCHAIR16_PKG))
         return
-    target = detect_launcher_apk(adb, dev)
-    target_oat = target.rsplit('/', 1)[0] + '/oat'
-    script = [
-        'umount %s 2>/dev/null || true' % sh_quote(target),
-        'umount %s 2>/dev/null || true' % sh_quote(target_oat),
-        'rm -f %s' % KSU_LAUNCHER_HOOK,
-        'rm -rf %s' % KSU_LAUNCHER_MODULE,
-    ]
-    run_tool(adb, '-s', dev, 'shell', 'su -c %s' % sh_quote('; '.join(script)))
-    restart_and_verify_launcher(adb, dev)
-    print('restored launcher: factory Lawnchair active and HOME role verified')
+    run_tool(adb, '-s', dev, 'shell', 'cmd role add-role-holder --user 0 android.app.role.HOME %s' % LAWNCHAIR_STOCK_PKG)
+    run_tool(adb, '-s', dev, 'shell', 'pm uninstall %s' % LAWNCHAIR16_PKG)
+    if check_root(adb, dev) and check_ksu_module(adb, dev, KSU_LAUNCHER_MODULE):
+        script = [
+            'for p in /system/priv-app/Lawnchair*/*.apk /system/priv-app/Lawnchair*/oat; do umount "$p" 2>/dev/null || true; done',
+            'rm -f %s' % KSU_LAUNCHER_HOOK,
+            'rm -rf %s' % KSU_LAUNCHER_MODULE,
+            'rm -rf /data/system/package_cache/* /data/dalvik-cache/*/*Lawnchair* 2>/dev/null || true',
+        ]
+        run_tool(adb, '-s', dev, 'shell', 'su -c %s' % sh_quote('; '.join(script)))
+        print('removed  legacy KernelSU launcher overlay (reboot VM to finish)')
+    print('restored launcher: stock %s active as HOME' % LAWNCHAIR_STOCK_PKG)
 
 
 def load_ksu_template(path):
@@ -1014,7 +861,7 @@ def process_vm(adb, vm, mode, targets, system_disk=False, hosts=False,
         if keyboard:
             status_keyboard(adb, dev, all_pkgs, act_pkgs, dis_pkgs)
         if launcher:
-            status_launcher(adb, dev)
+            status_launcher(adb, dev, all_pkgs, act_pkgs, dis_pkgs)
         if ksu_modules:
             status_ksu_modules(adb, dev, ksu_template)
         if system_disk or hosts:
@@ -1118,22 +965,9 @@ def render_base_post_mount():
         '    fi',
         '  done < "$MB/bloat_dirs.txt"',
         'fi',
-        'if [ -f "$MB/Lawnchair.apk" ]; then',
-        '  if [ -n "$ID" ] && [ "$(cat "$MB/.lc_cache_id" 2>/dev/null)" != "$ID" ]; then',
-        '    touch "$MB/Lawnchair.apk" 2>/dev/null || true',
-        '    rm -rf /data/system/package_cache/* /data/dalvik-cache/*/*Lawnchair* 2>/dev/null || true',
-        '    echo "$ID" > "$MB/.lc_cache_id"',
-        '  fi',
-        '  for apk in /system/priv-app/Lawnchair*/*.apk; do',
-        '    [ -f "$apk" ] || continue',
-        '    chcon u:object_r:system_file:s0 "$MB/Lawnchair.apk" 2>/dev/null || true',
-        '    chmod 0644 "$MB/Lawnchair.apk"',
-        '    mount -o bind "$MB/Lawnchair.apk" "$apk" 2>/dev/null || true',
-        '    LDIR="$(dirname "$apk")"',
-        '    if [ -d "$LDIR/oat" ]; then',
-        '      mount -o bind "$EMPTY" "$LDIR/oat" 2>/dev/null || true',
-        '    fi',
-        '  done',
+        'if [ -n "$ID" ] && [ "$(cat "$MB/.cache_cleared_id" 2>/dev/null)" != "$ID" ]; then',
+        '  rm -rf /data/system/package_cache/* /data/dalvik-cache/*/*Lawnchair* 2>/dev/null || true',
+        '  echo "$ID" > "$MB/.cache_cleared_id"',
         'fi',
         'if [ -f "$MB/hosts" ] && [ ! -d /data/adb/modules/bindhosts ]; then',
         '  chcon u:object_r:system_file:s0 "$MB/hosts" 2>/dev/null || true',
@@ -1184,10 +1018,16 @@ def render_base_boot_completed():
         '    fi',
         '  fi',
         'fi',
-        'if [ -f "$MB/Lawnchair.apk" ]; then',
-        '  cmd package install-existing --user 0 "%s" >/dev/null 2>&1 || true' % LAWNCHAIR_PKG,
-        '  pm enable --user 0 "%s" >/dev/null 2>&1 || true' % LAWNCHAIR_PKG,
-        '  cmd role add-role-holder --user 0 android.app.role.HOME "%s" >/dev/null 2>&1 || true' % LAWNCHAIR_PKG,
+        'if [ -f "$MB/lawnchair16.apk" ]; then',
+        '  if pm install -r "$MB/lawnchair16.apk"; then',
+        '    k=0',
+        '    while [ "$k" -lt 5 ]; do',
+        '      cmd role add-role-holder --user 0 android.app.role.HOME "%s" >/dev/null 2>&1 || true' % LAWNCHAIR16_PKG,
+        '      cmd role get-role-holders --user 0 android.app.role.HOME 2>/dev/null | grep -qw "%s" && break' % LAWNCHAIR16_PKG,
+        '      sleep 1',
+        '      k=$((k + 1))',
+        '    done',
+        '  fi',
         'fi',
         'if [ -d "$MB/ksu" ] && [ -x /data/adb/ksud ]; then',
         '  for z in "$MB"/ksu/*.zip; do',
@@ -1252,16 +1092,16 @@ def build_base_tar(targets, cache_dir, keyboard=False, keyboard_apk=None,
                 _tar_add_bytes(tf, 'fcitx5.apk', f.read())
             features.append('keyboard:fcitx5')
         if launcher:
-            unsigned = os.path.abspath(launcher_apk) if launcher_apk else download_cached(
-                LAWNCHAIR_URL, cache_dir, LAWNCHAIR_APK_NAME, expected_sha256=LAWNCHAIR_SHA256)
-            if not os.path.isfile(unsigned):
-                raise Stop('Lawnchair APK not found: %s' % unsigned)
-            signed = os.path.join(cache_dir, LAWNCHAIR_SIGNED_NAME)
-            if not os.path.isfile(signed) or os.path.getsize(signed) == 0:
-                sign_platform_apk(unsigned, signed, cache_dir)
-            with open(signed, 'rb') as f:
-                _tar_add_bytes(tf, 'Lawnchair.apk', f.read())
-            features.append('launcher:lawnchair15')
+            if launcher_apk:
+                local_lc = os.path.abspath(launcher_apk)
+            else:
+                fname, url = resolve_lawnchair16_url()
+                local_lc = download_cached(url, cache_dir, fname, timeout=180)
+            if not os.path.isfile(local_lc):
+                raise Stop('Lawnchair 16 APK not found: %s' % local_lc)
+            with open(local_lc, 'rb') as f:
+                _tar_add_bytes(tf, 'lawnchair16.apk', f.read())
+            features.append('launcher:lawnchair16-nightly')
         if hosts:
             _tar_add_bytes(tf, 'hosts', render_hosts().encode('utf-8'))
             _tar_add_bytes(tf, 'hosts_domains.txt', ('\n'.join(HOSTS_BLOCKLIST) + '\n').encode('utf-8'))
@@ -1337,7 +1177,7 @@ def apply_base(root, targets, cache_dir, keyboard=False, keyboard_apk=None,
     if keyboard:
         feats.append('keyboard:fcitx5')
     if launcher:
-        feats.append('launcher:lawnchair15')
+        feats.append('launcher:lawnchair16-nightly')
     if hosts:
         feats.append('hosts')
     if ksu_modules:
@@ -1443,8 +1283,8 @@ def main():
                     help='replace Sogou keyboard with Fcitx5-android 0.1.3 (x86_64) and set show_ime_with_hard_keyboard=0')
     ap.add_argument('--keyboard-apk', help='local Fcitx5-android APK path (default: download 0.1.3 x86_64)')
     ap.add_argument('--launcher', action='store_true',
-                    help='replace factory Lawnchair with platform-signed Lawnchair 15 Beta 3')
-    ap.add_argument('--launcher-apk', help='local unsigned Lawnchair APK path (default: download 15 Beta 3)')
+                    help='install Lawnchair 16 Nightly side-by-side as HOME (keeps stock app.lawnchair for Recents)')
+    ap.add_argument('--launcher-apk', help='local Lawnchair 16 Nightly APK path (default: download latest nightly)')
     ap.add_argument('--ksu-modules', action='store_true',
                     help='install/manage KernelSU module stack from template')
     ap.add_argument('--ksu-template', default=DEFAULT_KSU_TEMPLATE,
