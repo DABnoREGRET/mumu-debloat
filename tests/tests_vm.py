@@ -36,6 +36,7 @@ class FakeVm:
         self.ime_installed = ['com.sohu.inputmethod.sogou.chuizi/.SogouIME']
         self.ime_enabled = ['com.sohu.inputmethod.sogou.chuizi/.SogouIME']
         self.ime_default = 'com.sohu.inputmethod.sogou.chuizi/.SogouIME'
+        self.show_ime_with_hard_keyboard = None
         self.fail_ime_set = False
         self.calls = []
         # pkg -> (apk_path, active, disabled, apex_no_uninstall)
@@ -66,6 +67,14 @@ class FakeVm:
             return 0, '\n'.join(self.ime_enabled)
         if cmd == 'settings get secure default_input_method':
             return 0, self.ime_default
+        if cmd == 'settings get secure show_ime_with_hard_keyboard':
+            return 0, '' if self.show_ime_with_hard_keyboard is None else self.show_ime_with_hard_keyboard
+        if cmd.startswith('settings put secure show_ime_with_hard_keyboard '):
+            self.show_ime_with_hard_keyboard = cmd.split()[-1]
+            return 0, ''
+        if cmd == 'settings delete secure show_ime_with_hard_keyboard':
+            self.show_ime_with_hard_keyboard = None
+            return 0, ''
         if cmd.startswith('ime enable '):
             ime = cmd.split()[-1]
             if ime not in self.ime_enabled:
@@ -216,7 +225,7 @@ class VmDebloatTests(unittest.TestCase):
             if args[:1] == ('connect',):
                 return 0, 'connected to %s' % args[1]
             if args[:1] == ('install',):
-                self.vms[0].ime_installed.append(vm_debloat.HELIBOARD_IME)
+                self.vms[0].ime_installed.append(vm_debloat.FCITX5_IME)
                 return 0, 'Success'
             if args[:1] == ('push',):
                 return 0, '1 file pushed'
@@ -226,7 +235,7 @@ class VmDebloatTests(unittest.TestCase):
                     if '%s:%s' % (v.info['adb_host_ip'], v.info['adb_port']) == dev:
                         return v.shell(args[3])
             if args[:1] == ('-s',) and len(args) >= 3 and args[2] == 'install':
-                self.vms[0].ime_installed.append(vm_debloat.HELIBOARD_IME)
+                self.vms[0].ime_installed.append(vm_debloat.FCITX5_IME)
                 return 0, 'Success'
             if args[:1] == ('-s',) and len(args) >= 3 and args[2] == 'push':
                 return 0, '1 file pushed'
@@ -351,25 +360,31 @@ class VmDebloatTests(unittest.TestCase):
         self.assertNotIn(vm_debloat.HOSTS_MARK_BEGIN, self.vms[0].bindhosts_blacklist)
 
     def test_keyboard_replace_and_restore(self):
-        fake_apk = os.path.join(self.tmp, 'hb.apk')
+        fake_apk = os.path.join(self.tmp, 'fcitx5.apk')
         with open(fake_apk, 'wb') as f:
-            f.write(b'fake-hb')
+            f.write(b'fake-fcitx5')
         # Failure to activate leaves Sogou enabled
         self.vms[0].fail_ime_set = True
         with self.assertRaises(vm_debloat.Stop):
             self._run(['apply', '--keyboard', '--keyboard-apk', fake_apk])
         self.assertFalse(self.vms[0].pkgs[vm_debloat.SOGOU_PKG][2])
-        # Success enables HeliBoard and disables Sogou
+        self.assertIsNone(self.vms[0].show_ime_with_hard_keyboard)
+        # Success enables Fcitx5-android, sets show_ime_with_hard_keyboard=0, and disables Sogou
         self.vms[0].fail_ime_set = False
         out = self._run(['apply', '--keyboard', '--keyboard-apk', fake_apk])
-        self.assertIn('HeliBoard active', out)
-        self.assertEqual(self.vms[0].ime_default, vm_debloat.HELIBOARD_IME)
+        self.assertIn('Fcitx5-android active', out)
+        self.assertEqual(self.vms[0].ime_default, vm_debloat.FCITX5_IME)
+        self.assertEqual(self.vms[0].show_ime_with_hard_keyboard, '0')
         self.assertTrue(self.vms[0].pkgs[vm_debloat.SOGOU_PKG][2])
-        # Restore switches back to Sogou
+        sout = self._run(['status', '--keyboard'])
+        self.assertIn('Fcitx5=', sout)
+        self.assertIn('show_soft_with_hw=0', sout)
+        # Restore switches back to Sogou and deletes show_ime_with_hard_keyboard
         rout = self._run(['restore', '--keyboard'])
         self.assertIn('restored keyboard', rout)
         self.assertFalse(self.vms[0].pkgs[vm_debloat.SOGOU_PKG][2])
         self.assertTrue(self.vms[0].ime_default.startswith(vm_debloat.SOGOU_PKG + '/'))
+        self.assertIsNone(self.vms[0].show_ime_with_hard_keyboard)
 
     def test_launcher_replace_and_restore(self):
         fake_unsigned = os.path.join(self.tmp, 'lc.apk')

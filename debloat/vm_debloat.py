@@ -15,7 +15,8 @@ Optional replacements & root features (root flags require su granted to Shell in
                   deletes validated APK dirs permanently (requires confirmation or -y). On a
                   read-only shared system.vdi with KernelSU, creates a reversible whiteout
                   module at /data/adb/modules/mumu_vm_debloat. Alias: --root-purge.
-  --keyboard      Install HeliBoard v4.2, verify it active, then disable Sogou keyboard.
+  --keyboard      Install Fcitx5-android 0.1.3 (x86_64), verify it active, set
+                  show_ime_with_hard_keyboard=0, then disable Sogou keyboard.
                   Use --keyboard-apk PATH to supply a local APK.
   --launcher      Install latest Lawnchair (v16.0.0-beta1.0), platform-signed in a temp dir
                   and bind-mounted over the factory Lawnchair APK via KernelSU (requires java
@@ -41,9 +42,11 @@ HOSTS_MARK_BEGIN = '# BEGIN mumu-debloat'
 HOSTS_MARK_END = '# END mumu-debloat'
 
 SOGOU_PKG = 'com.sohu.inputmethod.sogou.chuizi'
-HELIBOARD_PKG = 'helium314.keyboard'
-HELIBOARD_IME = 'helium314.keyboard/.latin.LatinIME'
-HELIBOARD_URL = 'https://github.com/HeliBorg/HeliBoard/releases/download/v4.2/HeliBoard_4.2-release.apk'
+FCITX5_PKG = 'org.fcitx.fcitx5.android'
+FCITX5_IME = 'org.fcitx.fcitx5.android/.input.FcitxInputMethodService'
+FCITX5_APK_NAME = 'org.fcitx.fcitx5.android-0.1.3-0-g048f581c-x86_64-release.apk'
+FCITX5_URL = 'https://github.com/fcitx5-android/fcitx5-android/releases/download/0.1.3/org.fcitx.fcitx5.android-0.1.3-0-g048f581c-x86_64-release.apk'
+FCITX5_SHA256 = 'aaeb569fc3e9e8ec532b0ea33be39ce77b143c8add824d172f17356ddc3b9ed2'
 
 LAWNCHAIR_PKG = 'app.lawnchair'
 LAWNCHAIR_URL = 'https://github.com/LawnchairLauncher/lawnchair/releases/download/v16.0.0-beta1.0/Lawnchair.16.0.0.Beta.1.0.apk'
@@ -550,48 +553,55 @@ def restore_hosts(adb, dev, dry_run=False):
 
 def status_keyboard(adb, dev, all_pkgs, act_pkgs, dis_pkgs):
     _, cur = run_tool(adb, '-s', dev, 'shell', 'settings get secure default_input_method')
-    hb = classify(HELIBOARD_PKG, all_pkgs, act_pkgs, dis_pkgs)
+    _, soft_hw = run_tool(adb, '-s', dev, 'shell', 'settings get secure show_ime_with_hard_keyboard')
+    fx = classify(FCITX5_PKG, all_pkgs, act_pkgs, dis_pkgs)
     sg = classify(SOGOU_PKG, all_pkgs, act_pkgs, dis_pkgs)
-    print('ime:     default=%s | HeliBoard=%s | Sogou=%s' % (cur or '(none)', hb, sg))
+    print('ime:     default=%s | Fcitx5=%s | Sogou=%s | show_soft_with_hw=%s' % (
+        cur or '(none)', fx, sg, soft_hw or '(default)'))
 
 
 def apply_keyboard(adb, dev, cache_dir, apk_path=None, dry_run=False):
     _, installed = run_tool(adb, '-s', dev, 'shell', 'ime list -a -s')
-    has_hb = HELIBOARD_IME in installed.split()
+    has_fx = FCITX5_IME in installed.split()
     if dry_run:
-        if has_hb:
-            print('dry-run  keyboard: enable/select %s and disable %s' % (HELIBOARD_IME, SOGOU_PKG))
+        if has_fx:
+            print('dry-run  keyboard: enable/select %s, set show_ime_with_hard_keyboard=0, and disable %s' % (
+                FCITX5_IME, SOGOU_PKG))
         else:
-            src = apk_path or HELIBOARD_URL
-            print('dry-run  keyboard: install HeliBoard (%s), select %s, disable %s' % (src, HELIBOARD_IME, SOGOU_PKG))
+            src = apk_path or FCITX5_URL
+            print('dry-run  keyboard: install Fcitx5-android (%s), select %s, set show_ime_with_hard_keyboard=0, disable %s' % (
+                src, FCITX5_IME, SOGOU_PKG))
         return
-    if not has_hb:
+    if not has_fx:
         local_apk = os.path.abspath(apk_path) if apk_path else download_cached(
-            HELIBOARD_URL, cache_dir, 'HeliBoard_4.2-release.apk')
+            FCITX5_URL, cache_dir, FCITX5_APK_NAME, expected_sha256=FCITX5_SHA256)
         if not os.path.isfile(local_apk):
-            raise Stop('HeliBoard APK not found: %s' % local_apk)
+            raise Stop('Fcitx5-android APK not found: %s' % local_apk)
         _, out = run_tool(adb, '-s', dev, 'install', '-r', local_apk, timeout=180)
         if 'Success' not in out:
-            raise Stop('HeliBoard install failed: %s' % out[:200])
-        print('install  HeliBoard (%s)' % os.path.basename(local_apk))
-    run_tool(adb, '-s', dev, 'shell', 'ime enable %s' % HELIBOARD_IME)
-    run_tool(adb, '-s', dev, 'shell', 'ime set %s' % HELIBOARD_IME)
+            raise Stop('Fcitx5-android install failed: %s' % out[:200])
+        print('install  Fcitx5-android (%s)' % os.path.basename(local_apk))
+    run_tool(adb, '-s', dev, 'shell', 'ime enable %s' % FCITX5_IME)
+    run_tool(adb, '-s', dev, 'shell', 'ime set %s' % FCITX5_IME)
     _, selected = run_tool(adb, '-s', dev, 'shell', 'settings get secure default_input_method')
     _, enabled = run_tool(adb, '-s', dev, 'shell', 'ime list -s')
-    if selected.strip() != HELIBOARD_IME or HELIBOARD_IME not in enabled.split():
-        raise Stop('HeliBoard activation could not be verified; Sogou left enabled.')
+    if selected.strip() != FCITX5_IME or FCITX5_IME not in enabled.split():
+        raise Stop('Fcitx5-android activation could not be verified; Sogou left enabled.')
+    run_tool(adb, '-s', dev, 'shell', 'settings put secure show_ime_with_hard_keyboard 0')
     run_tool(adb, '-s', dev, 'shell', 'am force-stop %s' % SOGOU_PKG)
     _, dout = run_tool(adb, '-s', dev, 'shell', 'pm disable-user --user 0 %s' % SOGOU_PKG)
     if 'disabled' in dout.lower() or 'new state' in dout.lower():
-        print('keyboard HeliBoard active; disabled %s' % SOGOU_PKG)
+        print('keyboard Fcitx5-android active (show_ime_with_hard_keyboard=0); disabled %s' % SOGOU_PKG)
     else:
-        print('WARNING  HeliBoard active, but disabling %s returned: %s' % (SOGOU_PKG, dout[:120]))
+        print('WARNING  Fcitx5-android active (show_ime_with_hard_keyboard=0), but disabling %s returned: %s' % (
+            SOGOU_PKG, dout[:120]))
 
 
 def restore_keyboard(adb, dev, dry_run=False):
     if dry_run:
-        print('dry-run  keyboard: re-enable %s and set as default IME' % SOGOU_PKG)
+        print('dry-run  keyboard: delete show_ime_with_hard_keyboard, re-enable %s and set as default IME' % SOGOU_PKG)
         return
+    run_tool(adb, '-s', dev, 'shell', 'settings delete secure show_ime_with_hard_keyboard')
     run_tool(adb, '-s', dev, 'shell', 'pm enable --user 0 %s' % SOGOU_PKG)
     _, imes = run_tool(adb, '-s', dev, 'shell', 'ime list -a -s')
     sogou_ime = next((x for x in imes.split() if x.startswith(SOGOU_PKG + '/')), None)
@@ -1041,8 +1051,8 @@ def main():
     ap.add_argument('--hosts', action='store_true',
                     help='install/remove telemetry & ad hosts blocklist (auto-integrates with bindhosts)')
     ap.add_argument('--keyboard', action='store_true',
-                    help='replace Sogou keyboard with HeliBoard v4.2')
-    ap.add_argument('--keyboard-apk', help='local HeliBoard APK path (default: download v4.2)')
+                    help='replace Sogou keyboard with Fcitx5-android 0.1.3 (x86_64) and set show_ime_with_hard_keyboard=0')
+    ap.add_argument('--keyboard-apk', help='local Fcitx5-android APK path (default: download 0.1.3 x86_64)')
     ap.add_argument('--launcher', action='store_true',
                     help='replace factory Lawnchair with platform-signed Lawnchair 16 Beta 1')
     ap.add_argument('--launcher-apk', help='local unsigned Lawnchair APK path (default: download 16 Beta 1)')
