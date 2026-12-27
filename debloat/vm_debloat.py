@@ -1,8 +1,8 @@
 """Optional ADB helper to debloat running MuMuPlayer Android 15 VMs. Python 3.8+, stdlib only.
 
-  vm_debloat.py status  [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts]
-  vm_debloat.py apply   [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--dry-run] [-y]
-  vm_debloat.py restore [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--dry-run]
+  vm_debloat.py status  [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--launcher] [--ksu-modules]
+  vm_debloat.py apply   [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--launcher] [--ksu-modules] [--dry-run] [-y]
+  vm_debloat.py restore [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--launcher] [--ksu-modules] [--dry-run]
 
 Tiers:
   default     MuMu/NetEase bloat only (store, acc, shared SDK, cloner, OAID, NLP, Chromium)
@@ -10,20 +10,51 @@ Tiers:
   --no-gms    Opt-in removal of Play Store, Play Services, and Google Services Framework
   --pkg PKG   Add extra package name(s) (repeatable; protected core packages are refused)
 
-System partition mode (optional, requires root granted to Shell in KernelSU Manager):
+Optional replacements & root features (root flags require su granted to Shell in KernelSU):
   --system-disk   Also remove system APK dirs. On a writable system disk (remount,rw succeeds),
                   deletes validated APK dirs permanently (requires confirmation or -y). On a
                   read-only shared system.vdi with KernelSU, creates a reversible whiteout
                   module at /data/adb/modules/mumu_vm_debloat. Alias: --root-purge.
-  --hosts         Install a reversible KernelSU systemless /system/etc/hosts overlay at
-                  /data/adb/modules/mumu_vm_hosts blocking MuMu/NetEase telemetry & ad domains.
+  --keyboard      Install HeliBoard v4.2, verify it active, then disable Sogou keyboard.
+                  Use --keyboard-apk PATH to supply a local APK.
+  --launcher      Install latest Lawnchair (v16.0.0-beta1.0), platform-signed in a temp dir
+                  and bind-mounted over the factory Lawnchair APK via KernelSU (requires java
+                  and openssl). Restarts zygote and verifies HOME role & shortcut binding.
+                  Use --launcher-apk PATH to supply a local unsigned APK.
+  --ksu-modules   Install/manage the KernelSU module stack from debloat/ksu_modules.json
+                  (override with --ksu-template PATH; add --force to reinstall existing).
+  --hosts         Block 22 MuMu/NetEase telemetry & ad domains. If bindhosts is installed,
+                  manages a marked block inside /data/adb/bindhosts/blacklist.txt; otherwise
+                  creates a reversible KernelSU overlay at /data/adb/modules/mumu_vm_hosts.
 """
-import argparse, json, os, re, shutil, subprocess, sys
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.request
 
 from debloat import Stop, confirm_purge, find_root
 
 KSU_MODULE = '/data/adb/modules/mumu_vm_debloat'
 KSU_HOSTS_MODULE = '/data/adb/modules/mumu_vm_hosts'
+KSU_LAUNCHER_MODULE = '/data/adb/modules/mumu_vm_launcher'
+KSU_LAUNCHER_HOOK = '/data/adb/post-fs-data.d/00_mumu_launcher.sh'
+BINDHOSTS_DIR = '/data/adb/bindhosts'
+BINDHOSTS_BLACKLIST = '/data/adb/bindhosts/blacklist.txt'
+HOSTS_MARK_BEGIN = '# BEGIN mumu-debloat'
+HOSTS_MARK_END = '# END mumu-debloat'
+
+SOGOU_PKG = 'com.sohu.inputmethod.sogou.chuizi'
+HELIBOARD_PKG = 'helium314.keyboard'
+HELIBOARD_IME = 'helium314.keyboard/.latin.LatinIME'
+HELIBOARD_URL = 'https://github.com/HeliBorg/HeliBoard/releases/download/v4.2/HeliBoard_4.2-release.apk'
+
+LAWNCHAIR_PKG = 'app.lawnchair'
+LAWNCHAIR_URL = 'https://github.com/LawnchairLauncher/lawnchair/releases/download/v16.0.0-beta1.0/Lawnchair.16.0.0.Beta.1.0.apk'
+UBER_SIGNER_URL = 'https://github.com/patrickfav/uber-apk-signer/releases/download/v1.3.0/uber-apk-signer-1.3.0.jar'
+AOSP_PLATFORM_PK8_URL = 'https://raw.githubusercontent.com/aosp-mirror/platform_build/master/target/product/security/platform.pk8'
+AOSP_PLATFORM_PK8_SHA256 = '1ad8ef556870edb70f69a9d3c112544c07de5162ba440d84d33f8bb0c5962875'
+AOSP_PLATFORM_PEM_URL = 'https://raw.githubusercontent.com/aosp-mirror/platform_build/master/target/product/security/platform.x509.pem'
+
+DEFAULT_KSU_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ksu_modules.json')
+SAFE_ID_RE = re.compile(r'^[A-Za-z0-9._-]+$')
+
 HOSTS_BLOCKLIST = (
     # MuMu Global / NetEase telemetry & ads
     'api.mumuglobal.com',
@@ -50,6 +81,7 @@ HOSTS_BLOCKLIST = (
     'track.tenjin.io',
     'adash.man.aliyuncs.com',
 )
+
 ALLOWED_SYS_PARENTS = (
     'system/app',
     'system/priv-app',
@@ -153,6 +185,48 @@ def build_targets(include_system=False, no_gms=False, extra_pkgs=()):
     return out
 
 
+def default_cache_dir():
+    if os.name == 'nt':
+        base = os.environ.get('LOCALAPPDATA') or os.path.expanduser('~')
+        return os.path.join(base, 'mumu-debloat', 'cache')
+    base = os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache')
+    return os.path.join(base, 'mumu-debloat')
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def http_get_bytes(url, timeout=60):
+    req = urllib.request.Request(url, headers={'User-Agent': 'mumu-debloat/1.0'})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def download_cached(url, cache_dir, filename, expected_sha256=None, timeout=120):
+    os.makedirs(cache_dir, exist_ok=True)
+    dest = os.path.join(cache_dir, filename)
+    if os.path.isfile(dest) and os.path.getsize(dest) > 0:
+        if not expected_sha256 or sha256_file(dest) == expected_sha256:
+            return dest
+    tmp = dest + '.part'
+    try:
+        data = http_get_bytes(url, timeout=timeout)
+        with open(tmp, 'wb') as f:
+            f.write(data)
+        if expected_sha256 and sha256_file(tmp) != expected_sha256:
+            raise Stop('checksum mismatch downloading %s' % filename)
+        os.replace(tmp, dest)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    return dest
+
+
 def find_adb(root):
     for p in (
         os.path.join(root, 'nx_main', 'adb.exe'),
@@ -161,6 +235,21 @@ def find_adb(root):
         if os.path.isfile(p):
             return p
     return shutil.which('adb') or shutil.which('adb.exe')
+
+
+def find_openssl():
+    p = shutil.which('openssl') or shutil.which('openssl.exe')
+    if p:
+        return p
+    if os.name == 'nt':
+        for cand in (
+            r'C:\Program Files\Git\usr\bin\openssl.exe',
+            r'C:\Program Files\Git\mingw64\bin\openssl.exe',
+            r'C:\Program Files (x86)\Git\usr\bin\openssl.exe',
+        ):
+            if os.path.isfile(cand):
+                return cand
+    return None
 
 
 def run_tool(exe, *args, timeout=90):
@@ -250,6 +339,15 @@ def check_root(adb, dev):
     return 'uid=0(' in out
 
 
+def check_ksu_dir(adb, dev, path='/data/adb/modules'):
+    _, out = run_tool(adb, '-s', dev, 'shell', 'su -c "test -d %s && echo YES || echo NO"' % path)
+    return out.splitlines()[-1:] == ['YES']
+
+
+def check_ksu_module(adb, dev, mod_path=KSU_MODULE):
+    return check_ksu_dir(adb, dev, mod_path)
+
+
 def render_hosts(domains=HOSTS_BLOCKLIST):
     lines = [
         '127.0.0.1       localhost',
@@ -261,65 +359,32 @@ def render_hosts(domains=HOSTS_BLOCKLIST):
     return '\n'.join(lines) + '\n'
 
 
-def check_ksu_module(adb, dev, mod_path=KSU_MODULE):
-    _, out = run_tool(adb, '-s', dev, 'shell', 'su -c "test -d %s && echo YES || echo NO"' % mod_path)
-    return 'YES' in out.splitlines()[-1:] if out else False
+def strip_marked_block(text, begin=HOSTS_MARK_BEGIN, end=HOSTS_MARK_END):
+    out, inside = [], False
+    for line in text.replace('\r', '').splitlines():
+        s = line.strip()
+        if s == begin:
+            inside = True
+            continue
+        if s == end and inside:
+            inside = False
+            continue
+        if not inside:
+            out.append(line)
+    return '\n'.join(out).rstrip('\n') + ('\n' if out else '')
 
 
-def apply_hosts(adb, dev, dry_run=False):
-    if not check_root(adb, dev):
-        raise Stop(
-            '--hosts needs root access for Shell. '
-            'Open KernelSU Manager in the VM, grant superuser to Shell, and try again.'
-        )
-    _, ksu_out = run_tool(adb, '-s', dev, 'shell', 'su -c "test -d /data/adb/modules && echo KSU || echo NOKSU"')
-    if ksu_out.splitlines()[-1:] != ['KSU']:
-        raise Stop(
-            '/data/adb/modules was not found. '
-            'Enable KernelSU in VM settings and restart the VM first.'
-        )
-    if dry_run:
-        print('dry-run  hosts (%s): %d blocked domains' % (KSU_HOSTS_MODULE, len(HOSTS_BLOCKLIST)))
-        return
-    prop = (
-        'id=mumu_vm_hosts\n'
-        'name=MuMu VM Hosts Blocklist\n'
-        'version=1.0\n'
-        'versionCode=1\n'
-        'author=mumu-debloat\n'
-        'description=Systemless hosts blocklist for MuMu/NetEase telemetry and ads\n'
-    )
-    hosts_text = render_hosts()
-    script = [
-        'set -e',
-        'rm -rf %s' % KSU_HOSTS_MODULE,
-        'mkdir -p %s/system/etc' % KSU_HOSTS_MODULE,
-        "printf '%%s' %s > %s/module.prop" % (sh_quote(prop), KSU_HOSTS_MODULE),
-        "printf '%%s' %s > %s/system/etc/hosts" % (sh_quote(hosts_text), KSU_HOSTS_MODULE),
-        'chmod 0644 %s/module.prop %s/system/etc/hosts' % (KSU_HOSTS_MODULE, KSU_HOSTS_MODULE),
-        'chcon u:object_r:system_file:s0 %s/system/etc/hosts 2>/dev/null || true' % KSU_HOSTS_MODULE,
-    ]
-    _, out = run_tool(adb, '-s', dev, 'shell', 'su -c %s' % sh_quote('; '.join(script)))
-    if not check_ksu_module(adb, dev, KSU_HOSTS_MODULE):
-        raise Stop('failed to create KernelSU hosts module %s: %s' % (KSU_HOSTS_MODULE, out[:200]))
-    print('module   KernelSU hosts blocklist created at %s (%d domains; reboot VM to apply)' % (
-        KSU_HOSTS_MODULE, len(HOSTS_BLOCKLIST)))
+def merge_marked_block(text, domains=HOSTS_BLOCKLIST, begin=HOSTS_MARK_BEGIN, end=HOSTS_MARK_END):
+    base = strip_marked_block(text, begin, end)
+    block = [begin] + list(domains) + [end]
+    sep = '\n' if base and not base.endswith('\n\n') else ''
+    return base + sep + '\n'.join(block) + '\n'
 
 
-def restore_hosts(adb, dev, dry_run=False):
-    if not check_root(adb, dev):
-        raise Stop(
-            '--hosts restore needs root access for Shell. '
-            'Grant superuser to Shell in KernelSU Manager, then try again.'
-        )
-    if dry_run:
-        print('dry-run  remove KernelSU hosts module %s (if present)' % KSU_HOSTS_MODULE)
-        return
-    if check_ksu_module(adb, dev, KSU_HOSTS_MODULE):
-        run_tool(adb, '-s', dev, 'shell', 'su -c "rm -rf %s"' % KSU_HOSTS_MODULE)
-        print('removed  KernelSU hosts module %s (reboot VM to restore stock hosts)' % KSU_HOSTS_MODULE)
-    else:
-        print('ok       KernelSU hosts module %s: not installed' % KSU_HOSTS_MODULE)
+def has_bindhosts(adb, dev):
+    _, out = run_tool(adb, '-s', dev, 'shell',
+                      'su -c "test -d %s -o -d /data/adb/modules/bindhosts && echo BH || echo NOBH"' % BINDHOSTS_DIR)
+    return out.splitlines()[-1:] == ['BH']
 
 
 def apply_system_disk(adb, dev, targets, dry_run=False, yes=False):
@@ -333,10 +398,9 @@ def apply_system_disk(adb, dev, targets, dry_run=False, yes=False):
             'Open KernelSU Manager in the VM, grant superuser to Shell, and try again '
             '(or omit --system-disk for standard rootless ADB debloat).'
         )
-    # Try writable remount first; fall back to KernelSU systemless whiteout module on read-only shared VDI.
     if dry_run:
         _, ksu = run_tool(adb, '-s', dev, 'shell', 'su -c "test -d /data/adb/modules && echo KSU || echo NOKSU"')
-        mode = 'KernelSU module %s' % KSU_MODULE if 'KSU' in ksu else 'writable /system remount'
+        mode = 'KernelSU module %s' % KSU_MODULE if ksu.splitlines()[-1:] == ['KSU'] else 'writable /system remount'
         print('dry-run  system-disk (%s): %d APK dirs' % (mode, len(dirs)))
         for d in dirs:
             print('         /%s' % d)
@@ -378,7 +442,7 @@ def apply_system_disk(adb, dev, targets, dry_run=False, yes=False):
     for d in dirs:
         script.append('mknod %s c 0 0' % sh_quote(KSU_MODULE + '/' + safe_rel_dir(d)))
     _, out = run_tool(adb, '-s', dev, 'shell', 'su -c %s' % sh_quote('; '.join(script)))
-    if not check_ksu_module(adb, dev):
+    if not check_ksu_module(adb, dev, KSU_MODULE):
         raise Stop('failed to create KernelSU module %s: %s' % (KSU_MODULE, out[:200]))
     print('module   KernelSU whiteout created at %s (%d dirs; reboot VM to apply)' % (KSU_MODULE, len(dirs)))
 
@@ -392,17 +456,470 @@ def restore_system_disk(adb, dev, dry_run=False):
     if dry_run:
         print('dry-run  remove KernelSU module %s (if present)' % KSU_MODULE)
         return
-    if check_ksu_module(adb, dev):
+    if check_ksu_module(adb, dev, KSU_MODULE):
         run_tool(adb, '-s', dev, 'shell', 'su -c "rm -rf %s"' % KSU_MODULE)
         print('removed  KernelSU module %s (reboot VM to restore APKs)' % KSU_MODULE)
     else:
         print('ok       KernelSU module %s: not installed' % KSU_MODULE)
 
 
-def process_vm(adb, vm, mode, targets, system_disk=False, hosts=False, dry_run=False, yes=False):
+def apply_hosts(adb, dev, dry_run=False):
+    if not check_root(adb, dev):
+        raise Stop(
+            '--hosts needs root access for Shell. '
+            'Open KernelSU Manager in the VM, grant superuser to Shell, and try again.'
+        )
+    if has_bindhosts(adb, dev):
+        if dry_run:
+            print('dry-run  hosts (bindhosts %s): %d blocked domains' % (BINDHOSTS_BLACKLIST, len(HOSTS_BLOCKLIST)))
+            return
+        _, cur = run_tool(adb, '-s', dev, 'shell', 'su -c "cat %s 2>/dev/null || true"' % BINDHOSTS_BLACKLIST)
+        merged = merge_marked_block(cur)
+        script = [
+            'set -e',
+            'mkdir -p %s' % BINDHOSTS_DIR,
+            "printf '%%s' %s > %s" % (sh_quote(merged), BINDHOSTS_BLACKLIST),
+            'rm -rf %s' % KSU_HOSTS_MODULE,
+        ]
+        rc, out = run_tool(adb, '-s', dev, 'shell', 'su -c %s' % sh_quote('; '.join(script)))
+        if rc != 0:
+            raise Stop('failed to update %s: %s' % (BINDHOSTS_BLACKLIST, out[:200]))
+        print('hosts    updated bindhosts blacklist %s (%d domains; run bindhosts action or reboot)' % (
+            BINDHOSTS_BLACKLIST, len(HOSTS_BLOCKLIST)))
+        return
+
+    _, ksu_out = run_tool(adb, '-s', dev, 'shell', 'su -c "test -d /data/adb/modules && echo KSU || echo NOKSU"')
+    if ksu_out.splitlines()[-1:] != ['KSU']:
+        raise Stop(
+            '/data/adb/modules was not found. '
+            'Enable KernelSU in VM settings and restart the VM first.'
+        )
+    if dry_run:
+        print('dry-run  hosts (%s): %d blocked domains' % (KSU_HOSTS_MODULE, len(HOSTS_BLOCKLIST)))
+        return
+    prop = (
+        'id=mumu_vm_hosts\n'
+        'name=MuMu VM Hosts Blocklist\n'
+        'version=1.0\n'
+        'versionCode=1\n'
+        'author=mumu-debloat\n'
+        'description=Systemless hosts blocklist for MuMu/NetEase telemetry and ads\n'
+    )
+    hosts_text = render_hosts()
+    script = [
+        'set -e',
+        'rm -rf %s' % KSU_HOSTS_MODULE,
+        'mkdir -p %s/system/etc' % KSU_HOSTS_MODULE,
+        "printf '%%s' %s > %s/module.prop" % (sh_quote(prop), KSU_HOSTS_MODULE),
+        "printf '%%s' %s > %s/system/etc/hosts" % (sh_quote(hosts_text), KSU_HOSTS_MODULE),
+        'chmod 0644 %s/module.prop %s/system/etc/hosts' % (KSU_HOSTS_MODULE, KSU_HOSTS_MODULE),
+        'chcon u:object_r:system_file:s0 %s/system/etc/hosts 2>/dev/null || true' % KSU_HOSTS_MODULE,
+    ]
+    _, out = run_tool(adb, '-s', dev, 'shell', 'su -c %s' % sh_quote('; '.join(script)))
+    if not check_ksu_module(adb, dev, KSU_HOSTS_MODULE):
+        raise Stop('failed to create KernelSU hosts module %s: %s' % (KSU_HOSTS_MODULE, out[:200]))
+    print('module   KernelSU hosts blocklist created at %s (%d domains; reboot VM to apply)' % (
+        KSU_HOSTS_MODULE, len(HOSTS_BLOCKLIST)))
+
+
+def restore_hosts(adb, dev, dry_run=False):
+    if not check_root(adb, dev):
+        raise Stop(
+            '--hosts restore needs root access for Shell. '
+            'Grant superuser to Shell in KernelSU Manager, then try again.'
+        )
+    if dry_run:
+        print('dry-run  remove mumu-debloat block from bindhosts (if present) and %s' % KSU_HOSTS_MODULE)
+        return
+    did_any = False
+    if has_bindhosts(adb, dev):
+        _, cur = run_tool(adb, '-s', dev, 'shell', 'su -c "cat %s 2>/dev/null || true"' % BINDHOSTS_BLACKLIST)
+        if HOSTS_MARK_BEGIN in cur:
+            cleaned = strip_marked_block(cur)
+            run_tool(adb, '-s', dev, 'shell',
+                     'su -c %s' % sh_quote("printf '%%s' %s > %s" % (sh_quote(cleaned), BINDHOSTS_BLACKLIST)))
+            print('removed  mumu-debloat block from %s' % BINDHOSTS_BLACKLIST)
+            did_any = True
+    if check_ksu_module(adb, dev, KSU_HOSTS_MODULE):
+        run_tool(adb, '-s', dev, 'shell', 'su -c "rm -rf %s"' % KSU_HOSTS_MODULE)
+        print('removed  KernelSU hosts module %s (reboot VM to restore stock hosts)' % KSU_HOSTS_MODULE)
+        did_any = True
+    if not did_any:
+        print('ok       hosts blocklist: not installed')
+
+
+def status_keyboard(adb, dev, all_pkgs, act_pkgs, dis_pkgs):
+    _, cur = run_tool(adb, '-s', dev, 'shell', 'settings get secure default_input_method')
+    hb = classify(HELIBOARD_PKG, all_pkgs, act_pkgs, dis_pkgs)
+    sg = classify(SOGOU_PKG, all_pkgs, act_pkgs, dis_pkgs)
+    print('ime:     default=%s | HeliBoard=%s | Sogou=%s' % (cur or '(none)', hb, sg))
+
+
+def apply_keyboard(adb, dev, cache_dir, apk_path=None, dry_run=False):
+    _, installed = run_tool(adb, '-s', dev, 'shell', 'ime list -a -s')
+    has_hb = HELIBOARD_IME in installed.split()
+    if dry_run:
+        if has_hb:
+            print('dry-run  keyboard: enable/select %s and disable %s' % (HELIBOARD_IME, SOGOU_PKG))
+        else:
+            src = apk_path or HELIBOARD_URL
+            print('dry-run  keyboard: install HeliBoard (%s), select %s, disable %s' % (src, HELIBOARD_IME, SOGOU_PKG))
+        return
+    if not has_hb:
+        local_apk = os.path.abspath(apk_path) if apk_path else download_cached(
+            HELIBOARD_URL, cache_dir, 'HeliBoard_4.2-release.apk')
+        if not os.path.isfile(local_apk):
+            raise Stop('HeliBoard APK not found: %s' % local_apk)
+        _, out = run_tool(adb, '-s', dev, 'install', '-r', local_apk, timeout=180)
+        if 'Success' not in out:
+            raise Stop('HeliBoard install failed: %s' % out[:200])
+        print('install  HeliBoard (%s)' % os.path.basename(local_apk))
+    run_tool(adb, '-s', dev, 'shell', 'ime enable %s' % HELIBOARD_IME)
+    run_tool(adb, '-s', dev, 'shell', 'ime set %s' % HELIBOARD_IME)
+    _, selected = run_tool(adb, '-s', dev, 'shell', 'settings get secure default_input_method')
+    _, enabled = run_tool(adb, '-s', dev, 'shell', 'ime list -s')
+    if selected.strip() != HELIBOARD_IME or HELIBOARD_IME not in enabled.split():
+        raise Stop('HeliBoard activation could not be verified; Sogou left enabled.')
+    run_tool(adb, '-s', dev, 'shell', 'am force-stop %s' % SOGOU_PKG)
+    _, dout = run_tool(adb, '-s', dev, 'shell', 'pm disable-user --user 0 %s' % SOGOU_PKG)
+    if 'disabled' in dout.lower() or 'new state' in dout.lower():
+        print('keyboard HeliBoard active; disabled %s' % SOGOU_PKG)
+    else:
+        print('WARNING  HeliBoard active, but disabling %s returned: %s' % (SOGOU_PKG, dout[:120]))
+
+
+def restore_keyboard(adb, dev, dry_run=False):
+    if dry_run:
+        print('dry-run  keyboard: re-enable %s and set as default IME' % SOGOU_PKG)
+        return
+    run_tool(adb, '-s', dev, 'shell', 'pm enable --user 0 %s' % SOGOU_PKG)
+    _, imes = run_tool(adb, '-s', dev, 'shell', 'ime list -a -s')
+    sogou_ime = next((x for x in imes.split() if x.startswith(SOGOU_PKG + '/')), None)
+    if sogou_ime:
+        run_tool(adb, '-s', dev, 'shell', 'ime enable %s' % sogou_ime)
+        run_tool(adb, '-s', dev, 'shell', 'ime set %s' % sogou_ime)
+        print('restored keyboard: %s active' % sogou_ime)
+    else:
+        print('restored keyboard: %s enabled (IME id not found)' % SOGOU_PKG)
+
+
+def detect_launcher_apk(adb, dev):
+    _, out = run_tool(adb, '-s', dev, 'shell', 'pm path %s' % LAWNCHAIR_PKG)
+    for line in out.splitlines():
+        line = line.strip()
+        if line.startswith('package:/system/priv-app/') and line.endswith('.apk'):
+            return line[8:]
+    raise Stop('could not locate factory Lawnchair APK under /system/priv-app/.')
+
+
+def sign_platform_apk(unsigned_apk, signed_apk, cache_dir):
+    java = shutil.which('java') or shutil.which('java.exe')
+    if not java:
+        raise Stop('--launcher requires java in PATH to platform-sign Lawnchair.')
+    openssl = find_openssl()
+    if not openssl:
+        raise Stop('--launcher requires openssl in PATH to pack the AOSP test platform key.')
+    jar = download_cached(UBER_SIGNER_URL, cache_dir, 'uber-apk-signer-1.3.0.jar')
+    cert = download_cached(AOSP_PLATFORM_PEM_URL, cache_dir, 'platform.x509.pem')
+    with tempfile.TemporaryDirectory(prefix='mumu-sign-') as work:
+        pk8 = os.path.join(work, 'platform.pk8')
+        pem_key = os.path.join(work, 'platform.key.pem')
+        p12 = os.path.join(work, 'platform.p12')
+        out_dir = os.path.join(work, 'out')
+        os.makedirs(out_dir, exist_ok=True)
+        pk8_bytes = http_get_bytes(AOSP_PLATFORM_PK8_URL)
+        if hashlib.sha256(pk8_bytes).hexdigest() != AOSP_PLATFORM_PK8_SHA256:
+            raise Stop('downloaded AOSP platform.pk8 failed SHA-256 verification.')
+        with open(pk8, 'wb') as f:
+            f.write(pk8_bytes)
+        rc, out = run_tool(openssl, 'pkcs8', '-inform', 'DER', '-nocrypt', '-in', pk8, '-out', pem_key)
+        if rc != 0:
+            raise Stop('openssl pkcs8 failed: %s' % out[:200])
+        rc, out = run_tool(openssl, 'pkcs12', '-export', '-in', cert, '-inkey', pem_key,
+                           '-out', p12, '-name', 'platform', '-passout', 'pass:android')
+        if rc != 0:
+            rc, out = run_tool(openssl, 'pkcs12', '-legacy', '-export', '-in', cert, '-inkey', pem_key,
+                               '-out', p12, '-name', 'platform', '-passout', 'pass:android')
+            if rc != 0:
+                raise Stop('openssl pkcs12 failed: %s' % out[:200])
+        rc, out = run_tool(java, '-jar', jar, '-a', unsigned_apk, '--ks', p12,
+                           '--ksAlias', 'platform', '--ksPass', 'android', '--ksKeyPass', 'android',
+                           '--allowResign', '-o', out_dir, timeout=300)
+        if rc != 0:
+            raise Stop('uber-apk-signer failed: %s' % out[:250])
+        produced = [os.path.join(out_dir, n) for n in os.listdir(out_dir) if n.endswith('.apk')]
+        if not produced:
+            raise Stop('uber-apk-signer did not produce a signed APK.')
+        os.makedirs(os.path.dirname(signed_apk), exist_ok=True)
+        shutil.copy2(produced[0], signed_apk)
+    return signed_apk
+
+
+def restart_and_verify_launcher(adb, dev, timeout_ready=90, timeout_home=30):
+    _, prev = run_tool(adb, '-s', dev, 'shell', 'pidof system_server')
+    prev_pid = prev.strip()
+    run_tool(adb, '-s', dev, 'shell', 'su -c "rm -rf /data/system/package_cache/*; setprop ctl.restart zygote"')
+    deadline = time.time() + timeout_ready
+    ready = False
+    while time.time() < deadline:
+        run_tool(adb, 'connect', dev, timeout=5)
+        rc_s, spid = run_tool(adb, '-s', dev, 'shell', 'pidof system_server', timeout=5)
+        rc_b, boot = run_tool(adb, '-s', dev, 'shell', 'getprop sys.boot_completed', timeout=5)
+        rc_p, ppath = run_tool(adb, '-s', dev, 'shell', 'cmd package path %s' % LAWNCHAIR_PKG, timeout=5)
+        if (rc_s == 0 and spid.strip().isdigit() and spid.strip() != prev_pid
+                and rc_b == 0 and boot.strip() == '1'
+                and rc_p == 0 and ppath.strip().startswith('package:')):
+            ready = True
+            break
+        time.sleep(1)
+    if not ready:
+        raise Stop('Android did not finish restarting zygote within %ds.' % timeout_ready)
+    run_tool(adb, '-s', dev, 'shell', 'cmd package install-existing --user 0 %s' % LAWNCHAIR_PKG)
+    run_tool(adb, '-s', dev, 'shell', 'pm enable --user 0 %s' % LAWNCHAIR_PKG)
+    run_tool(adb, '-s', dev, 'shell', 'cmd role add-role-holder --user 0 android.app.role.HOME %s' % LAWNCHAIR_PKG)
+    run_tool(adb, '-s', dev, 'shell', 'am start -a android.intent.action.MAIN -c android.intent.category.HOME')
+    home_deadline = time.time() + timeout_home
+    while time.time() < home_deadline:
+        _, role = run_tool(adb, '-s', dev, 'shell', 'cmd role get-role-holders --user 0 android.app.role.HOME', timeout=5)
+        _, lpid = run_tool(adb, '-s', dev, 'shell', 'pidof %s' % LAWNCHAIR_PKG, timeout=5)
+        if LAWNCHAIR_PKG in role.split() and lpid.strip():
+            _, res = run_tool(adb, '-s', dev, 'shell',
+                              'cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME',
+                              timeout=5)
+            if LAWNCHAIR_PKG in res:
+                return
+        time.sleep(1)
+    raise Stop('Lawnchair did not acquire HOME role and start within %ds.' % timeout_home)
+
+
+def status_launcher(adb, dev):
+    _, role = run_tool(adb, '-s', dev, 'shell', 'cmd role get-role-holders --user 0 android.app.role.HOME')
+    has_mod = check_ksu_module(adb, dev, KSU_LAUNCHER_MODULE) if check_root(adb, dev) else None
+    mod_txt = 'unknown (no root)' if has_mod is None else ('installed' if has_mod else 'stock')
+    print('launcher: HOME=%s | KernelSU overlay=%s' % (role.strip() or '(none)', mod_txt))
+
+
+def apply_launcher(adb, dev, cache_dir, apk_path=None, dry_run=False):
+    if not check_root(adb, dev):
+        raise Stop(
+            '--launcher needs root access for Shell. '
+            'Open KernelSU Manager in the VM, grant superuser to Shell, and try again.'
+        )
+    if not check_ksu_dir(adb, dev, '/data/adb/modules'):
+        raise Stop('/data/adb/modules was not found. Enable KernelSU in VM settings and restart the VM first.')
+    target = detect_launcher_apk(adb, dev)
+    rel_target = target[len('/system/priv-app/'):]
+    mod_apk = '%s/system/priv-app/%s' % (KSU_LAUNCHER_MODULE, rel_target)
+    if dry_run:
+        src = apk_path or LAWNCHAIR_URL
+        print('dry-run  launcher: sign %s and bind-mount over %s via %s' % (src, target, KSU_LAUNCHER_MODULE))
+        return
+    unsigned = os.path.abspath(apk_path) if apk_path else download_cached(
+        LAWNCHAIR_URL, cache_dir, 'Lawnchair.16.0.0.Beta.1.0.apk')
+    if not os.path.isfile(unsigned):
+        raise Stop('Lawnchair APK not found: %s' % unsigned)
+    signed = os.path.join(cache_dir, 'Lawnchair.16.0.0.Beta.1.0-platform-signed.apk')
+    if not os.path.isfile(signed) or os.path.getsize(signed) == 0:
+        sign_platform_apk(unsigned, signed, cache_dir)
+    expected_sha = sha256_file(signed)
+    staging = '/data/local/tmp/mumu_lawnchair.apk'
+    try:
+        rc, out = run_tool(adb, '-s', dev, 'push', signed, staging, timeout=180)
+        if rc != 0:
+            raise Stop('failed to push signed Lawnchair APK: %s' % out[:200])
+        prop = (
+            'id=mumu_vm_launcher\n'
+            'name=Lawnchair 16 (mumu-debloat)\n'
+            'version=16.0.0-beta1.0\n'
+            'versionCode=1600000100\n'
+            'author=Lawnchair\n'
+            'description=Platform-signed Lawnchair bind-mounted over factory launcher\n'
+        )
+        hook = "#!/system/bin/sh\n[ -f %s ] && mount -o bind %s %s\n" % (
+            sh_quote(mod_apk), sh_quote(mod_apk), sh_quote(target))
+        mod_dir = mod_apk.rsplit('/', 1)[0]
+        script = [
+            'set -e',
+            'mkdir -p %s /data/adb/post-fs-data.d' % sh_quote(mod_dir),
+            'touch %s/skip_mount' % KSU_LAUNCHER_MODULE,
+            "printf '%%s' %s > %s/module.prop" % (sh_quote(prop), KSU_LAUNCHER_MODULE),
+            'cp %s %s.new' % (sh_quote(staging), sh_quote(mod_apk)),
+            'chmod 0644 %s.new' % sh_quote(mod_apk),
+            'chcon u:object_r:system_file:s0 %s.new 2>/dev/null || true' % sh_quote(mod_apk),
+            'umount %s 2>/dev/null || true' % sh_quote(target),
+            'mv -f %s.new %s' % (sh_quote(mod_apk), sh_quote(mod_apk)),
+            'mount -o bind %s %s' % (sh_quote(mod_apk), sh_quote(target)),
+            "printf '%%s' %s > %s" % (sh_quote(hook), KSU_LAUNCHER_HOOK),
+            'chmod 0755 %s' % KSU_LAUNCHER_HOOK,
+        ]
+        rc, out = run_tool(adb, '-s', dev, 'shell', 'su -c %s' % sh_quote('; '.join(script)))
+        if rc != 0:
+            raise Stop('failed to install Lawnchair overlay: %s' % out[:250])
+        _, h_out = run_tool(adb, '-s', dev, 'shell', 'su -c "sha256sum %s"' % sh_quote(target))
+        actual_sha = (h_out.split() or [''])[0]
+        if actual_sha != expected_sha:
+            raise Stop('mounted Lawnchair checksum mismatch (%s != %s)' % (actual_sha[:12], expected_sha[:12]))
+    finally:
+        run_tool(adb, '-s', dev, 'shell', 'rm -f %s' % sh_quote(staging))
+    restart_and_verify_launcher(adb, dev)
+    print('launcher Lawnchair 16 Beta 1 active and HOME role verified')
+
+
+def restore_launcher(adb, dev, dry_run=False):
+    if not check_root(adb, dev):
+        raise Stop(
+            '--launcher restore needs root access for Shell. '
+            'Grant superuser to Shell in KernelSU Manager, then try again.'
+        )
+    if dry_run:
+        print('dry-run  launcher: unmount overlay, remove %s and %s, restart zygote' % (
+            KSU_LAUNCHER_MODULE, KSU_LAUNCHER_HOOK))
+        return
+    target = detect_launcher_apk(adb, dev)
+    script = [
+        'umount %s 2>/dev/null || true' % sh_quote(target),
+        'rm -f %s' % KSU_LAUNCHER_HOOK,
+        'rm -rf %s' % KSU_LAUNCHER_MODULE,
+    ]
+    run_tool(adb, '-s', dev, 'shell', 'su -c %s' % sh_quote('; '.join(script)))
+    restart_and_verify_launcher(adb, dev)
+    print('restored launcher: factory Lawnchair active and HOME role verified')
+
+
+def load_ksu_template(path):
+    if not os.path.isfile(path):
+        raise Stop('KernelSU module template not found: %s' % path)
+    try:
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+    except ValueError as e:
+        raise Stop('invalid KernelSU template JSON (%s): %s' % (path, e))
+    mods = data.get('modules') if isinstance(data, dict) else None
+    if not isinstance(mods, list) or not mods:
+        raise Stop('KernelSU template must contain a non-empty "modules" list: %s' % path)
+    for m in mods:
+        mid = m.get('id', '') if isinstance(m, dict) else ''
+        if not SAFE_ID_RE.match(mid):
+            raise Stop('invalid module id in template: %r' % (mid,))
+        if m.get('source') not in ('update_json', 'github_release', 'direct'):
+            raise Stop('unsupported module source for %s: %r' % (mid, m.get('source')))
+    return mods
+
+
+def resolve_module_url(entry):
+    src = entry['source']
+    if src == 'direct':
+        return entry.get('version', ''), entry['url']
+    if src == 'update_json':
+        data = json.loads(http_get_bytes(entry['url']).decode('utf-8'))
+        zip_url = data.get('zipUrl')
+        if not zip_url:
+            raise Stop('update.json for %s has no zipUrl' % entry['id'])
+        return str(data.get('version') or ''), zip_url
+    if src == 'github_release':
+        api = 'https://api.github.com/repos/%s/releases/latest' % entry['repo']
+        data = json.loads(http_get_bytes(api).decode('utf-8'))
+        rx = re.compile(entry['asset_regex'])
+        for asset in data.get('assets') or ():
+            if rx.match(asset.get('name', '')):
+                return str(data.get('tag_name') or ''), asset['browser_download_url']
+        raise Stop('no release asset matching %s for %s' % (entry['asset_regex'], entry['id']))
+    raise Stop('unsupported source: %r' % (src,))
+
+
+def read_installed_module_ver(adb, dev, mod_id):
+    prop_path = '/data/adb/modules/%s/module.prop' % mod_id
+    _, out = run_tool(adb, '-s', dev, 'shell', 'su -c "cat %s 2>/dev/null || true"' % prop_path)
+    if not out:
+        return None
+    for line in out.splitlines():
+        if line.startswith('version='):
+            return line.split('=', 1)[1].strip()
+    return 'installed'
+
+
+def status_ksu_modules(adb, dev, template):
+    if not check_root(adb, dev):
+        print('ksu-mod: root not granted to Shell (cannot inspect /data/adb/modules)')
+        return
+    for m in template:
+        ver = read_installed_module_ver(adb, dev, m['id'])
+        state = 'installed' if ver else 'missing'
+        print('ksu-mod  %-9s %-20s %s' % (state, m['id'], ver or m['name']))
+
+
+def apply_ksu_modules(adb, dev, template, cache_dir, force=False, dry_run=False):
+    if not check_root(adb, dev):
+        raise Stop(
+            '--ksu-modules needs root access for Shell. '
+            'Open KernelSU Manager in the VM, grant superuser to Shell, and try again.'
+        )
+    _, has_ksud = run_tool(adb, '-s', dev, 'shell', 'su -c "test -x /data/adb/ksud && echo KSUD || echo NOKSUD"')
+    if has_ksud.splitlines()[-1:] != ['KSUD']:
+        raise Stop('/data/adb/ksud not found. Enable KernelSU in VM settings and restart the VM first.')
+    changed = 0
+    for m in template:
+        mid = m['id']
+        ver = read_installed_module_ver(adb, dev, mid)
+        if ver and not force:
+            print('ok       ksu-mod  %-20s (already installed: %s)' % (mid, ver))
+            continue
+        if dry_run:
+            print('dry-run  ksu-mod  %-20s (%s)' % (mid, m['name']))
+            continue
+        rver, zip_url = resolve_module_url(m)
+        fname = 'ksu_%s_%s.zip' % (mid, re.sub(r'[^A-Za-z0-9._-]', '_', rver or 'latest'))
+        local_zip = download_cached(zip_url, cache_dir, fname, timeout=180)
+        remote_zip = '/data/local/tmp/ksu_%s.zip' % mid
+        try:
+            rc, out = run_tool(adb, '-s', dev, 'push', local_zip, remote_zip, timeout=180)
+            if rc != 0:
+                print('FAILED   ksu-mod  %-20s push failed: %s' % (mid, out[:120]))
+                continue
+            rc, out = run_tool(adb, '-s', dev, 'shell',
+                               'su -c "/data/adb/ksud module install %s"' % sh_quote(remote_zip), timeout=180)
+            if rc == 0:
+                print('installed ksu-mod %-20s %s' % (mid, rver or m['name']))
+                changed += 1
+            else:
+                print('FAILED   ksu-mod  %-20s %s' % (mid, out[:150]))
+        finally:
+            run_tool(adb, '-s', dev, 'shell', 'rm -f %s' % sh_quote(remote_zip))
+    if changed:
+        print('note:    reboot VM to activate %d newly installed KernelSU module(s)' % changed)
+
+
+def restore_ksu_modules(adb, dev, template, dry_run=False):
+    if not check_root(adb, dev):
+        raise Stop(
+            '--ksu-modules restore needs root access for Shell. '
+            'Grant superuser to Shell in KernelSU Manager, then try again.'
+        )
+    for m in template:
+        mid = m['id']
+        ver = read_installed_module_ver(adb, dev, mid)
+        if not ver:
+            print('ok       ksu-mod  %-20s (not installed)' % mid)
+            continue
+        if dry_run:
+            print('dry-run  ksu-mod  %-20s (uninstall)' % mid)
+            continue
+        rc, out = run_tool(adb, '-s', dev, 'shell',
+                           'su -c "/data/adb/ksud module uninstall %s 2>/dev/null || touch /data/adb/modules/%s/remove"' % (mid, mid))
+        if rc == 0:
+            print('removed  ksu-mod  %-20s (reboot VM to finish)' % mid)
+        else:
+            print('FAILED   ksu-mod  %-20s %s' % (mid, out[:120]))
+
+
+def process_vm(adb, vm, mode, targets, system_disk=False, hosts=False,
+               keyboard=False, keyboard_apk=None, launcher=False, launcher_apk=None,
+               ksu_modules=False, ksu_template=None, force=False, cache_dir=None,
+               dry_run=False, yes=False):
     idx = vm.get('index', '?')
     name = vm.get('name') or ('VM %s' % idx)
     dev = '%s:%s' % (vm.get('adb_host_ip') or '127.0.0.1', vm['adb_port'])
+    cache_dir = cache_dir or default_cache_dir()
     run_tool(adb, 'connect', dev)
     all_pkgs, act_pkgs, dis_pkgs = query_vm_state(adb, dev)
     print('=== VM %s "%s" (%s) ===' % (idx, name, dev))
@@ -458,27 +975,54 @@ def process_vm(adb, vm, mode, targets, system_disk=False, hosts=False, dry_run=F
     if mode == 'status':
         print('summary: %d active, %d disabled, %d removed, %d absent' % (
             counts['active'], counts['disabled'], counts['removed'], counts['absent']))
+        if keyboard:
+            status_keyboard(adb, dev, all_pkgs, act_pkgs, dis_pkgs)
+        if launcher:
+            status_launcher(adb, dev)
+        if ksu_modules:
+            status_ksu_modules(adb, dev, ksu_template)
         if system_disk or hosts:
             if check_root(adb, dev):
                 if system_disk:
                     has_mod = check_ksu_module(adb, dev, KSU_MODULE)
                     print('root:    granted (KernelSU module %s: %s)' % (KSU_MODULE, 'installed' if has_mod else 'not installed'))
                 if hosts:
-                    has_hosts = check_ksu_module(adb, dev, KSU_HOSTS_MODULE)
-                    print('hosts:   KernelSU module %s: %s' % (KSU_HOSTS_MODULE, 'installed' if has_hosts else 'not installed'))
+                    if has_bindhosts(adb, dev):
+                        _, cur = run_tool(adb, '-s', dev, 'shell', 'su -c "cat %s 2>/dev/null || true"' % BINDHOSTS_BLACKLIST)
+                        st = 'active' if HOSTS_MARK_BEGIN in cur else 'not configured'
+                        print('hosts:   bindhosts %s: %s' % (BINDHOSTS_BLACKLIST, st))
+                    else:
+                        has_hosts = check_ksu_module(adb, dev, KSU_HOSTS_MODULE)
+                        print('hosts:   KernelSU module %s: %s' % (KSU_HOSTS_MODULE, 'installed' if has_hosts else 'not installed'))
             else:
                 print('root:    not granted to Shell (omit --system-disk/--hosts for rootless ADB mode)')
     else:
+        # Order matters: --hosts after --ksu-modules (so bindhosts is detected), --launcher last (restarts zygote).
         if system_disk:
             if mode == 'apply':
                 apply_system_disk(adb, dev, targets, dry_run=dry_run, yes=yes)
-            elif mode == 'restore':
+            else:
                 restore_system_disk(adb, dev, dry_run=dry_run)
+        if keyboard:
+            if mode == 'apply':
+                apply_keyboard(adb, dev, cache_dir, apk_path=keyboard_apk, dry_run=dry_run)
+            else:
+                restore_keyboard(adb, dev, dry_run=dry_run)
+        if ksu_modules:
+            if mode == 'apply':
+                apply_ksu_modules(adb, dev, ksu_template, cache_dir, force=force, dry_run=dry_run)
+            else:
+                restore_ksu_modules(adb, dev, ksu_template, dry_run=dry_run)
         if hosts:
             if mode == 'apply':
                 apply_hosts(adb, dev, dry_run=dry_run)
-            elif mode == 'restore':
+            else:
                 restore_hosts(adb, dev, dry_run=dry_run)
+        if launcher:
+            if mode == 'apply':
+                apply_launcher(adb, dev, cache_dir, apk_path=launcher_apk, dry_run=dry_run)
+            else:
+                restore_launcher(adb, dev, dry_run=dry_run)
     print()
 
 
@@ -495,12 +1039,25 @@ def main():
     ap.add_argument('--system-disk', '--root-purge', dest='system_disk', action='store_true',
                     help='also remove system APK dirs via root/KernelSU (requires su granted to Shell)')
     ap.add_argument('--hosts', action='store_true',
-                    help='install/remove reversible KernelSU systemless /system/etc/hosts blocklist')
+                    help='install/remove telemetry & ad hosts blocklist (auto-integrates with bindhosts)')
+    ap.add_argument('--keyboard', action='store_true',
+                    help='replace Sogou keyboard with HeliBoard v4.2')
+    ap.add_argument('--keyboard-apk', help='local HeliBoard APK path (default: download v4.2)')
+    ap.add_argument('--launcher', action='store_true',
+                    help='replace factory Lawnchair with platform-signed Lawnchair 16 Beta 1')
+    ap.add_argument('--launcher-apk', help='local unsigned Lawnchair APK path (default: download 16 Beta 1)')
+    ap.add_argument('--ksu-modules', action='store_true',
+                    help='install/manage KernelSU module stack from template')
+    ap.add_argument('--ksu-template', default=DEFAULT_KSU_TEMPLATE,
+                    help='KernelSU module template JSON (default: debloat/ksu_modules.json)')
+    ap.add_argument('--force', action='store_true', help='reinstall already-installed KernelSU modules')
+    ap.add_argument('--cache-dir', help='override local download cache directory')
     ap.add_argument('--dry-run', action='store_true', help='show what would change without modifying the VM')
     ap.add_argument('-y', '--yes', action='store_true', help='confirm permanent deletion without prompting')
     a = ap.parse_args()
 
     targets = build_targets(include_system=a.system, no_gms=a.no_gms, extra_pkgs=a.pkg)
+    ksu_tpl = load_ksu_template(a.ksu_template) if a.ksu_modules else None
     root = find_root(a.root)
     adb = find_adb(root)
     if not adb:
@@ -508,7 +1065,15 @@ def main():
     vms = list_running_vms(root, a.vms)
     print('MuMuPlayer in %s (%d target package%s)\n' % (root, len(targets), '' if len(targets) == 1 else 's'))
     for vm in vms:
-        process_vm(adb, vm, a.mode, targets, system_disk=a.system_disk, hosts=a.hosts, dry_run=a.dry_run, yes=a.yes)
+        process_vm(
+            adb, vm, a.mode, targets,
+            system_disk=a.system_disk, hosts=a.hosts,
+            keyboard=a.keyboard, keyboard_apk=a.keyboard_apk,
+            launcher=a.launcher, launcher_apk=a.launcher_apk,
+            ksu_modules=a.ksu_modules, ksu_template=ksu_tpl,
+            force=a.force, cache_dir=a.cache_dir,
+            dry_run=a.dry_run, yes=a.yes,
+        )
     if a.mode != 'status':
         print('Done.')
 

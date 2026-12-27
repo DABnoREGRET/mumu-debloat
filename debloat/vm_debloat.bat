@@ -3,6 +3,9 @@ rem  vm_debloat.bat                       remove MuMu bloat from running VMs via
 rem  vm_debloat.bat --system              complete system VM debloat (MuMu + AOSP/Google/telemetry)
 rem  vm_debloat.bat --system --system-disk  also remove system APKs via root / KernelSU module
 rem  vm_debloat.bat --hosts               install KernelSU systemless /system/etc/hosts blocklist
+rem  vm_debloat.bat --keyboard            replace Sogou keyboard with HeliBoard v4.2
+rem  vm_debloat.bat --launcher            replace Lawnchair with platform-signed Lawnchair 16 Beta 1
+rem  vm_debloat.bat --ksu-modules         install KernelSU module stack from debloat\ksu_modules.json
 rem  vm_debloat.bat status --system       show package state without changing anything
 rem  vm_debloat.bat restore --system      re-enable / reinstall removed system packages
 rem  vm_debloat.bat -v 0                  target only VM index 0

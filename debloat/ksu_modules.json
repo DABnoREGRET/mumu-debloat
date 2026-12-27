@@ -1,0 +1,40 @@
+{
+ "modules": [
+  {
+   "id": "zygisksu",
+   "name": "Zygisk Next",
+   "source": "update_json",
+   "url": "https://lsposed.zip/zygisk-next/update.json",
+   "note": "Standalone Zygisk implementation for KernelSU"
+  },
+  {
+   "id": "zygisk_lsposed",
+   "name": "LSPosed - Irena",
+   "source": "github_release",
+   "repo": "re-zero001/LSPosed-Irena",
+   "asset_regex": "^LSPosed-.*-release\\.zip$",
+   "note": "Xposed framework for Android 8.1-16 (Zygisk)"
+  },
+  {
+   "id": "playintegrityfix",
+   "name": "Play Integrity Fix [INJECT]",
+   "source": "update_json",
+   "url": "https://fastly.jsdelivr.net/gh/KOWX712/playintegrityfix@inject_s/update.json",
+   "note": "Play Integrity Fix module"
+  },
+  {
+   "id": "tricky_store",
+   "name": "Tricky Store",
+   "source": "update_json",
+   "url": "https://5ec1cff.github.io/TrickyStore/update.json",
+   "note": "Keystore attestation helper (user supplies own keybox.xml if needed)"
+  },
+  {
+   "id": "bindhosts",
+   "name": "bindhosts",
+   "source": "update_json",
+   "url": "https://raw.githubusercontent.com/bindhosts/bindhosts/master/update.json",
+   "note": "Systemless hosts manager for KernelSU"
+  }
+ ]
+}

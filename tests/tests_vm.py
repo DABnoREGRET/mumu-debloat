@@ -1,5 +1,5 @@
-"""Automated unit tests for debloat/vm_debloat.py (uses fake ADB/MuMuManager, never touches live VMs)."""
-import io, json, os, sys, tempfile, unittest
+"""Automated unit tests for debloat/vm_debloat.py (uses fake ADB/MuMuManager/HTTP, never touches live VMs)."""
+import hashlib, io, json, os, shutil, sys, tempfile, unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
@@ -25,12 +25,23 @@ class FakeVm:
         self.has_ksu = has_ksu
         self.ksu_mod = False
         self.ksu_hosts_mod = False
+        self.ksu_launcher_mod = False
+        self.has_bindhosts = False
+        self.bindhosts_blacklist = '# user header\nexample.com\n'
+        self.installed_ksu_mods = {}
         self.hosts_cmd = ''
+        self.launcher_sha = ''
+        self.sys_server_pid = 100
+        self.home_role = 'app.lawnchair'
+        self.ime_installed = ['com.sohu.inputmethod.sogou.chuizi/.SogouIME']
+        self.ime_enabled = ['com.sohu.inputmethod.sogou.chuizi/.SogouIME']
+        self.ime_default = 'com.sohu.inputmethod.sogou.chuizi/.SogouIME'
+        self.fail_ime_set = False
         self.calls = []
         # pkg -> (apk_path, active, disabled, apex_no_uninstall)
         self.pkgs = {
             'com.mumu.store': ('/system/priv-app/com.mumu.store_overseas/base.apk', True, False, False),
-            'com.mumu.acc': ('/system/priv-app/com.mumu.acc_overseas/base.apk', False, False, False),  # already removed
+            'com.mumu.acc': ('/system/priv-app/com.mumu.acc_overseas/base.apk', False, False, False),
             'com.android.bluetooth': ('/apex/bt/Bluetooth.apk', True, False, True),
             'com.android.camera2': ('/system/product/app/Camera2/Camera2.apk', False, True, False),
             'com.android.federatedcompute.services': ('/apex/fc/FC.apk', True, False, True),
@@ -38,6 +49,8 @@ class FakeVm:
             'com.android.gms': ('/system/product/priv-app/GmsCore/GmsCore.apk', True, False, False),
             'com.android.gsf': ('/system/system_ext/priv-app/GSF/GSF.apk', True, False, False),
             'com.example.bloat': ('/data/app/bloat/base.apk', True, False, False),
+            vm_debloat.SOGOU_PKG: ('/system/priv-app/Sogou/Sogou.apk', True, False, False),
+            vm_debloat.LAWNCHAIR_PKG: ('/system/priv-app/Lawnchair_overseas/Lawnchair.apk', True, False, False),
         }
 
     def shell(self, cmd):
@@ -47,7 +60,40 @@ class FakeVm:
             act_l = ['__ACT__'] + ['package:%s' % k for k, v in self.pkgs.items() if v[1] and not v[2]]
             dis_l = ['__DIS__'] + ['package:%s' % k for k, v in self.pkgs.items() if v[2]]
             return 0, '\n'.join(all_l + act_l + dis_l)
-        if cmd.startswith('am force-stop '):
+        if cmd == 'ime list -a -s':
+            return 0, '\n'.join(self.ime_installed)
+        if cmd == 'ime list -s':
+            return 0, '\n'.join(self.ime_enabled)
+        if cmd == 'settings get secure default_input_method':
+            return 0, self.ime_default
+        if cmd.startswith('ime enable '):
+            ime = cmd.split()[-1]
+            if ime not in self.ime_enabled:
+                self.ime_enabled.append(ime)
+            return 0, 'Input method %s: now enabled' % ime
+        if cmd.startswith('ime set '):
+            ime = cmd.split()[-1]
+            if not self.fail_ime_set:
+                self.ime_default = ime
+            return 0, 'Input method %s selected' % ime
+        if cmd == 'pm path ' + vm_debloat.LAWNCHAIR_PKG or cmd == 'cmd package path ' + vm_debloat.LAWNCHAIR_PKG:
+            return 0, 'package:' + self.pkgs[vm_debloat.LAWNCHAIR_PKG][0]
+        if cmd == 'pidof system_server':
+            return 0, str(self.sys_server_pid)
+        if cmd == 'pidof ' + vm_debloat.LAWNCHAIR_PKG:
+            return 0, '999'
+        if cmd == 'getprop sys.boot_completed':
+            return 0, '1'
+        if cmd.startswith('cmd role get-role-holders '):
+            return 0, self.home_role
+        if cmd.startswith('cmd role add-role-holder '):
+            self.home_role = cmd.split()[-1]
+            return 0, ''
+        if cmd.startswith('cmd package resolve-activity '):
+            return 0, self.home_role + '/.LawnchairLauncher'
+        if cmd.startswith('cmd package install-existing ') or cmd.startswith('am start '):
+            return 0, ''
+        if cmd.startswith('am force-stop ') or cmd.startswith('rm -f /data/local/tmp/'):
             return 0, ''
         if cmd.startswith('pm uninstall --user 0 '):
             pkg = cmd.split()[-1]
@@ -84,10 +130,52 @@ class FakeVm:
                 return 0, 'RW_OK' if self.writable_sys else 'RW_FAIL'
             if 'mount -o remount,ro /' in cmd:
                 return 0, ''
+            if 'test -d ' + vm_debloat.BINDHOSTS_DIR in cmd:
+                return 0, 'BH' if self.has_bindhosts else 'NOBH'
+            if 'test -x /data/adb/ksud' in cmd:
+                return 0, 'KSUD' if self.has_ksu else 'NOKSUD'
+            if 'cat ' + vm_debloat.BINDHOSTS_BLACKLIST in cmd:
+                return 0, self.bindhosts_blacklist
+            if vm_debloat.BINDHOSTS_BLACKLIST in cmd and 'printf ' in cmd:
+                # Unquote the outer su -c '...' shell quoting before parsing printf '%s' '...'
+                unq = cmd[len("su -c '"):-1].replace("'\"'\"'", "'") if cmd.startswith("su -c '") else cmd
+                inner = unq.split("printf '%s' '", 1)[1].rsplit("' >", 1)[0].replace("'\"'\"'", "'")
+                self.bindhosts_blacklist = inner
+                if 'rm -rf ' + vm_debloat.KSU_HOSTS_MODULE in cmd:
+                    self.ksu_hosts_mod = False
+                return 0, ''
+            if 'module.prop' in cmd and 'cat /data/adb/modules/' in cmd:
+                mid = cmd.split('/data/adb/modules/')[1].split('/')[0]
+                if mid in self.installed_ksu_mods:
+                    return 0, 'id=%s\nversion=%s\n' % (mid, self.installed_ksu_mods[mid])
+                return 0, ''
+            if '/data/adb/ksud module install ' in cmd:
+                z = cmd.split('ksu_')[1].split('.zip')[0]
+                self.installed_ksu_mods[z] = '1.0'
+                return 0, 'Success'
+            if '/data/adb/ksud module uninstall ' in cmd:
+                mid = cmd.split('/data/adb/ksud module uninstall ')[1].split()[0]
+                self.installed_ksu_mods.pop(mid, None)
+                return 0, ''
+            if 'setprop ctl.restart zygote' in cmd:
+                self.sys_server_pid += 1
+                return 0, ''
+            if 'sha256sum ' in cmd:
+                return 0, self.launcher_sha + '  ' + self.pkgs[vm_debloat.LAWNCHAIR_PKG][0]
+            if 'test -d ' + vm_debloat.KSU_LAUNCHER_MODULE in cmd:
+                return 0, 'YES' if self.ksu_launcher_mod else 'NO'
+            if vm_debloat.KSU_LAUNCHER_MODULE in cmd and 'mount -o bind' in cmd:
+                self.ksu_launcher_mod = True
+                return 0, ''
+            if 'rm -rf ' + vm_debloat.KSU_LAUNCHER_MODULE in cmd:
+                self.ksu_launcher_mod = False
+                return 0, ''
             if 'test -d ' + vm_debloat.KSU_HOSTS_MODULE in cmd:
                 return 0, 'YES' if self.ksu_hosts_mod else 'NO'
             if 'test -d ' + vm_debloat.KSU_MODULE in cmd:
                 return 0, 'YES' if self.ksu_mod else 'NO'
+            if 'test -d /data/adb/modules && echo YES' in cmd:
+                return 0, 'YES' if self.has_ksu else 'NO'
             if 'test -d /data/adb/modules' in cmd:
                 return 0, 'KSU' if self.has_ksu else 'NOKSU'
             if 'rm -rf ' + vm_debloat.KSU_HOSTS_MODULE in cmd and 'system/etc/hosts' in cmd:
@@ -111,6 +199,7 @@ class FakeVm:
 class VmDebloatTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix='mumu-vm-test-')
+        self.cache = os.path.join(self.tmp, 'cache')
         os.makedirs(os.path.join(self.tmp, 'nx_main'), exist_ok=True)
         os.makedirs(os.path.join(self.tmp, 'nx_device'), exist_ok=True)
         for fn in ('MuMuNxMain.exe', 'MuMuManager.exe', 'adb.exe'):
@@ -118,7 +207,6 @@ class VmDebloatTests(unittest.TestCase):
         self.vms = [FakeVm(0, 'Main', 16384)]
 
     def tearDown(self):
-        import shutil
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _run(self, argv):
@@ -127,28 +215,34 @@ class VmDebloatTests(unittest.TestCase):
                 return 0, json.dumps({v.info['index']: v.info for v in self.vms})
             if args[:1] == ('connect',):
                 return 0, 'connected to %s' % args[1]
+            if args[:1] == ('install',):
+                self.vms[0].ime_installed.append(vm_debloat.HELIBOARD_IME)
+                return 0, 'Success'
+            if args[:1] == ('push',):
+                return 0, '1 file pushed'
             if args[:1] == ('-s',) and len(args) >= 4 and args[2] == 'shell':
                 dev = args[1]
                 for v in self.vms:
                     if '%s:%s' % (v.info['adb_host_ip'], v.info['adb_port']) == dev:
                         return v.shell(args[3])
+            if args[:1] == ('-s',) and len(args) >= 3 and args[2] == 'install':
+                self.vms[0].ime_installed.append(vm_debloat.HELIBOARD_IME)
+                return 0, 'Success'
+            if args[:1] == ('-s',) and len(args) >= 3 and args[2] == 'push':
+                return 0, '1 file pushed'
             return 0, ''
 
         buf = io.StringIO()
         with mock.patch.object(vm_debloat, 'run_tool', side_effect=fake_run_tool), \
-             mock.patch.object(sys, 'argv', ['vm_debloat.py', *argv, '--root', self.tmp]), \
+             mock.patch.object(sys, 'argv', ['vm_debloat.py', *argv, '--root', self.tmp, '--cache-dir', self.cache]), \
              redirect_stdout(buf):
             vm_debloat.main()
         return buf.getvalue()
 
     def test_status_classifies_all_states(self):
         out = self._run(['status', '--system', '--no-gms'])
-        self.assertIn('active', out)
-        self.assertIn('disabled', out)
-        self.assertIn('removed', out)
-        self.assertIn('absent', out)
-        self.assertIn('com.mumu.store', out)
-        self.assertIn('com.android.vending', out)
+        for kw in ('active', 'disabled', 'removed', 'absent', 'com.mumu.store', 'com.android.vending'):
+            self.assertIn(kw, out)
 
     def test_default_apply_only_touches_mumu_tier_and_is_idempotent(self):
         out = self._run(['apply'])
@@ -192,10 +286,8 @@ class VmDebloatTests(unittest.TestCase):
         self.assertFalse(any('pm uninstall' in c or 'pm disable' in c or 'mknod' in c for c in self.vms[0].calls))
 
     def test_system_disk_modes(self):
-        # No root -> clean Stop
         with self.assertRaises(vm_debloat.Stop):
             self._run(['apply', '--system-disk'])
-        # Read-only /system + KernelSU -> whiteout module created & removed on restore
         self.vms[0].root = True
         self.vms[0].writable_sys = False
         out = self._run(['apply', '--system-disk'])
@@ -204,7 +296,6 @@ class VmDebloatTests(unittest.TestCase):
         rout = self._run(['restore', '--system-disk'])
         self.assertIn('removed  KernelSU module', rout)
         self.assertFalse(self.vms[0].ksu_mod)
-        # Writable /system -> deletes dirs with -y
         self.vms[0].writable_sys = True
         wout = self._run(['apply', '--system-disk', '-y'])
         self.assertIn('deleted  system-disk:', wout)
@@ -219,34 +310,125 @@ class VmDebloatTests(unittest.TestCase):
             self.assertIn('0.0.0.0 %s\n' % d, text)
 
     def test_hosts_modes(self):
-        # No root -> clean Stop
         with self.assertRaises(vm_debloat.Stop):
             self._run(['apply', '--hosts'])
-        # Missing /data/adb/modules -> clean Stop
         self.vms[0].root = True
         self.vms[0].has_ksu = False
         with self.assertRaises(vm_debloat.Stop):
             self._run(['apply', '--hosts'])
-        # Dry run makes no mutations
         self.vms[0].has_ksu = True
-        self.vms[0].calls.clear()
         dout = self._run(['apply', '--hosts', '--dry-run'])
         self.assertIn('dry-run  hosts', dout)
         self.assertFalse(self.vms[0].ksu_hosts_mod)
-        # Apply installs mumu_vm_hosts without touching mumu_vm_debloat
         self.vms[0].ksu_mod = True
         out = self._run(['apply', '--hosts'])
         self.assertIn('KernelSU hosts blocklist created', out)
         self.assertTrue(self.vms[0].ksu_hosts_mod)
         self.assertIn('api.mumuglobal.com', self.vms[0].hosts_cmd)
-        # Status reports installed
         sout = self._run(['status', '--hosts'])
         self.assertIn('mumu_vm_hosts: installed', sout)
-        # Restore removes only mumu_vm_hosts
         rout = self._run(['restore', '--hosts'])
         self.assertIn('removed  KernelSU hosts module', rout)
         self.assertFalse(self.vms[0].ksu_hosts_mod)
         self.assertTrue(self.vms[0].ksu_mod)
+
+    def test_hosts_bindhosts_integration(self):
+        self.vms[0].root = True
+        self.vms[0].has_bindhosts = True
+        self.vms[0].ksu_hosts_mod = True
+        out = self._run(['apply', '--hosts'])
+        self.assertIn('updated bindhosts blacklist', out)
+        self.assertFalse(self.vms[0].ksu_hosts_mod)
+        self.assertIn('example.com', self.vms[0].bindhosts_blacklist)
+        self.assertIn(vm_debloat.HOSTS_MARK_BEGIN, self.vms[0].bindhosts_blacklist)
+        self.assertIn('api.mumuglobal.com', self.vms[0].bindhosts_blacklist)
+        sout = self._run(['status', '--hosts'])
+        self.assertIn('bindhosts', sout)
+        self.assertIn('active', sout)
+        rout = self._run(['restore', '--hosts'])
+        self.assertIn('removed  mumu-debloat block', rout)
+        self.assertIn('example.com', self.vms[0].bindhosts_blacklist)
+        self.assertNotIn(vm_debloat.HOSTS_MARK_BEGIN, self.vms[0].bindhosts_blacklist)
+
+    def test_keyboard_replace_and_restore(self):
+        fake_apk = os.path.join(self.tmp, 'hb.apk')
+        with open(fake_apk, 'wb') as f:
+            f.write(b'fake-hb')
+        # Failure to activate leaves Sogou enabled
+        self.vms[0].fail_ime_set = True
+        with self.assertRaises(vm_debloat.Stop):
+            self._run(['apply', '--keyboard', '--keyboard-apk', fake_apk])
+        self.assertFalse(self.vms[0].pkgs[vm_debloat.SOGOU_PKG][2])
+        # Success enables HeliBoard and disables Sogou
+        self.vms[0].fail_ime_set = False
+        out = self._run(['apply', '--keyboard', '--keyboard-apk', fake_apk])
+        self.assertIn('HeliBoard active', out)
+        self.assertEqual(self.vms[0].ime_default, vm_debloat.HELIBOARD_IME)
+        self.assertTrue(self.vms[0].pkgs[vm_debloat.SOGOU_PKG][2])
+        # Restore switches back to Sogou
+        rout = self._run(['restore', '--keyboard'])
+        self.assertIn('restored keyboard', rout)
+        self.assertFalse(self.vms[0].pkgs[vm_debloat.SOGOU_PKG][2])
+        self.assertTrue(self.vms[0].ime_default.startswith(vm_debloat.SOGOU_PKG + '/'))
+
+    def test_launcher_replace_and_restore(self):
+        fake_unsigned = os.path.join(self.tmp, 'lc.apk')
+        with open(fake_unsigned, 'wb') as f:
+            f.write(b'fake-lc')
+        signed_bytes = b'signed-lc-bytes'
+        self.vms[0].launcher_sha = hashlib.sha256(signed_bytes).hexdigest()
+        self.vms[0].root = True
+
+        def fake_sign(src, dst, cdir):
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            open(dst, 'wb').write(signed_bytes)
+            return dst
+
+        with mock.patch.object(vm_debloat, 'sign_platform_apk', side_effect=fake_sign):
+            dout = self._run(['apply', '--launcher', '--launcher-apk', fake_unsigned, '--dry-run'])
+            self.assertIn('dry-run  launcher', dout)
+            self.assertFalse(self.vms[0].ksu_launcher_mod)
+            out = self._run(['apply', '--launcher', '--launcher-apk', fake_unsigned])
+            self.assertIn('HOME role verified', out)
+            self.assertTrue(self.vms[0].ksu_launcher_mod)
+            self.assertEqual(self.vms[0].home_role, vm_debloat.LAWNCHAIR_PKG)
+            sout = self._run(['status', '--launcher'])
+            self.assertIn('KernelSU overlay=installed', sout)
+            rout = self._run(['restore', '--launcher'])
+            self.assertIn('restored launcher', rout)
+            self.assertFalse(self.vms[0].ksu_launcher_mod)
+
+    def test_ksu_modules_template_and_install(self):
+        tpl = vm_debloat.load_ksu_template(vm_debloat.DEFAULT_KSU_TEMPLATE)
+        ids = [m['id'] for m in tpl]
+        for expected in ('zygisksu', 'zygisk_lsposed', 'playintegrityfix', 'tricky_store', 'bindhosts'):
+            self.assertIn(expected, ids)
+
+        def fake_http(url, timeout=60):
+            if 'releases/latest' in url:
+                return json.dumps({
+                    'tag_name': '2.0.0',
+                    'assets': [{'name': 'LSPosed-v2.0.0-release.zip', 'browser_download_url': 'https://x/lsposed.zip'}],
+                }).encode()
+            if url.endswith('update.json'):
+                return json.dumps({'version': 'v1.0', 'zipUrl': 'https://x/mod.zip'}).encode()
+            return b'zipdata'
+
+        self.vms[0].root = True
+        self.vms[0].installed_ksu_mods['zygisksu'] = 'v1.5.2'
+        with mock.patch.object(vm_debloat, 'http_get_bytes', side_effect=fake_http):
+            dout = self._run(['apply', '--ksu-modules', '--dry-run'])
+            self.assertIn('already installed', dout)
+            self.assertIn('dry-run  ksu-mod', dout)
+            out = self._run(['apply', '--ksu-modules'])
+            self.assertIn('installed ksu-mod', out)
+            for mid in ids:
+                self.assertIn(mid, self.vms[0].installed_ksu_mods)
+            sout = self._run(['status', '--ksu-modules'])
+            self.assertIn('installed', sout)
+            rout = self._run(['restore', '--ksu-modules'])
+            self.assertIn('removed  ksu-mod', rout)
+            self.assertEqual(self.vms[0].installed_ksu_mods, {})
 
     def test_vm_index_filter(self):
         self.vms.append(FakeVm(1, 'Second', 16416))
