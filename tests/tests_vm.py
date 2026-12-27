@@ -1,5 +1,5 @@
 """Automated unit tests for debloat/vm_debloat.py (uses fake ADB/MuMuManager/HTTP, never touches live VMs)."""
-import hashlib, io, json, os, shutil, sys, tempfile, unittest
+import hashlib, io, json, os, shutil, struct, sys, tarfile, tempfile, unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
@@ -452,6 +452,129 @@ class VmDebloatTests(unittest.TestCase):
         self.assertNotIn('VM 0 "Main"', out)
         with self.assertRaises(vm_debloat.Stop):
             self._run(['status', '-v', '9'])
+
+    def _make_fake_base_vdi(self):
+        mb = 1 << 20
+        n = 72
+        base_dir = os.path.join(self.tmp, 'nx_device', '15.0', 'vms', 'Fake-15.0-base')
+        os.makedirs(base_dir, exist_ok=True)
+        path = os.path.join(base_dir, 'system.vdi')
+        hdr = bytearray(mb * 2)
+        hdr[0x40:0x44] = b'\x7f\x10\xda\xbe'
+        struct.pack_into('<II', hdr, 0x154, mb, 2 * mb)
+        struct.pack_into('<QI', hdr, 0x170, n * mb, mb)
+        struct.pack_into('<II', hdr, 0x180, n, 1)
+        bmap = [0xffffffff] * n
+        bmap[0] = 0
+        struct.pack_into('<%dI' % n, hdr, mb, *bmap)
+        # Logical block 0: MBR with extended partition at LBA 10, containing p5..p8 EBR chain
+        # p8 at LBA 16 (offset 8192) .. size 64 MB (131072 sectors)
+        blk0 = bytearray(mb)
+        # Primary partition 4: extended type 0x05 at LBA 10
+        struct.pack_into('<BBBBBBBBII', blk0, 446 + 3 * 16, 0, 0, 0, 0, 0x05, 0, 0, 0, 10, 140000)
+        blk0[510:512] = b'\x55\xaa'
+        for idx, cur_lba in enumerate((10, 12, 14, 16)):
+            off = cur_lba * 512
+            if idx < 3:
+                struct.pack_into('<BBBBBBBBII', blk0, off + 446, 0, 0, 0, 0, 0x83, 0, 0, 0, 1, 1)
+                next_rel = (cur_lba + 2) - 10
+                struct.pack_into('<BBBBBBBBII', blk0, off + 446 + 16, 0, 0, 0, 0, 0x05, 0, 0, 0, next_rel, 2)
+            else:
+                # p8: offset 16+16=32 (16384B), 131072 sectors = 64 MB
+                struct.pack_into('<BBBBBBBBII', blk0, off + 446, 0, 0, 0, 0, 0x83, 0, 0, 0, 16, 131072)
+            blk0[off + 510:off + 512] = b'\x55\xaa'
+        with open(path, 'wb') as f:
+            f.write(hdr)
+            f.write(blk0)
+        return path
+
+    def test_base_image_apply_status_restore(self):
+        vdi_path = self._make_fake_base_vdi()
+        fake_kb = os.path.join(self.tmp, 'fcitx5.apk')
+        fake_lc = os.path.join(self.tmp, 'lc.apk')
+        signed_bytes = b'fake-signed-lawnchair'
+        with open(fake_kb, 'wb') as f:
+            f.write(b'fake-fcitx5-apk')
+        with open(fake_lc, 'wb') as f:
+            f.write(b'fake-unsigned-lawnchair')
+
+        class FakePatch:
+            def __init__(self, base_hook):
+                self.info = {'kernelsu': '3.3.2', 'base_hook': base_hook, 'ranges': [(0, 512)]}
+
+        def fake_sign(src, dst, cdir):
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, 'wb') as f:
+                f.write(signed_bytes)
+            return dst
+
+        def fake_http(url, timeout=60):
+            if 'releases/latest' in url:
+                return json.dumps({
+                    'tag_name': '2.0.0',
+                    'assets': [{'name': 'LSPosed-v2.0.0-release.zip', 'browser_download_url': 'https://x/lsposed.zip'}],
+                }).encode()
+            if url.endswith('update.json'):
+                return json.dumps({'version': 'v1.0', 'zipUrl': 'https://x/mod.zip'}).encode()
+            return b'fake-ksu-zip'
+
+        with mock.patch.object(vm_debloat, 'running', return_value=[]), \
+             mock.patch.object(vm_debloat, 'load_ksu_patches', return_value=[FakePatch(False)]), \
+             mock.patch.object(vm_debloat, 'ksu_kind', return_value=(FakePatch(False), 'outdated')):
+            sout = self._run(['status', '--base'])
+            self.assertIn('NOT READY', sout)
+            with self.assertRaises(vm_debloat.Stop):
+                self._run(['apply', '--base', '--all', '--keyboard-apk', fake_kb, '--launcher-apk', fake_lc])
+
+        with mock.patch.object(vm_debloat, 'running', return_value=['MuMuNxMain.exe']), \
+             mock.patch.object(vm_debloat, 'load_ksu_patches', return_value=[FakePatch(True)]), \
+             mock.patch.object(vm_debloat, 'ksu_kind', return_value=(FakePatch(True), 'patched')):
+            with self.assertRaises(vm_debloat.Stop):
+                self._run(['apply', '--base', '--all', '--keyboard-apk', fake_kb, '--launcher-apk', fake_lc])
+
+        with mock.patch.object(vm_debloat, 'running', return_value=[]), \
+             mock.patch.object(vm_debloat, 'load_ksu_patches', return_value=[FakePatch(True)]), \
+             mock.patch.object(vm_debloat, 'ksu_kind', return_value=(FakePatch(True), 'patched')), \
+             mock.patch.object(vm_debloat, 'sign_platform_apk', side_effect=fake_sign), \
+             mock.patch.object(vm_debloat, 'http_get_bytes', side_effect=fake_http):
+            dout = self._run(['apply', '--base', '--all', '--dry-run'])
+            self.assertIn('dry-run  base', dout)
+            self.assertIn('hook=ready', dout)
+            out = self._run(['apply', '--base', '--all', '--keyboard-apk', fake_kb, '--launcher-apk', fake_lc])
+            self.assertIn('patched  Fake-15.0-base', out)
+            self.assertIn('keyboard:fcitx5', out)
+            self.assertIn('launcher:lawnchair16', out)
+            self.assertIn('ksu-modules', out)
+            sout = self._run(['status', '--base'])
+            self.assertIn('hook:    ready', sout)
+            self.assertIn('payload: id=', sout)
+            # Verify USTAR tar contents stored in p8
+            with vm_debloat.Vdi(vdi_path) as v:
+                p8_off, _, meta = vm_debloat.read_base_header(v)
+                self.assertIsNotNone(meta)
+                tar_data = v.read(p8_off + vm_debloat.BASE_HDR_SIZE, meta['blocks'] * vm_debloat.BASE_TAR_BLOCK)
+                self.assertEqual(hashlib.sha256(tar_data).hexdigest(), meta['sha256'])
+                with tarfile.open(fileobj=io.BytesIO(tar_data), mode='r:') as tf:
+                    names = tf.getnames()
+                    for req in ('post_mount.sh', 'boot_completed.sh', 'manifest.json', 'bloat_dirs.txt',
+                                'bloat_pkgs.txt', 'fcitx5.apk', 'Lawnchair.apk', 'hosts', 'hosts_domains.txt'):
+                        self.assertIn(req, names)
+                    self.assertNotIn(b'\r', tf.extractfile('post_mount.sh').read())
+                    self.assertNotIn(b'\r', tf.extractfile('boot_completed.sh').read())
+                    self.assertEqual(tf.extractfile('Lawnchair.apk').read(), signed_bytes)
+                    self.assertTrue(any(n.startswith('ksu/') and n.endswith('.zip') for n in names))
+            # Restore clears header cleanly
+            rout = self._run(['restore', '--base'])
+            self.assertIn('cleared  Fake-15.0-base', rout)
+            with vm_debloat.Vdi(vdi_path) as v:
+                _, _, meta2 = vm_debloat.read_base_header(v)
+                self.assertIsNone(meta2)
+
+        # Incompatible flags rejected cleanly
+        with self.assertRaises(vm_debloat.Stop):
+            self._run(['apply', '--base', '-v', '0'])
+        with self.assertRaises(vm_debloat.Stop):
+            self._run(['apply', '--base', '--system-disk'])
 
 
 if __name__ == '__main__':

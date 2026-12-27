@@ -1,8 +1,8 @@
 """Optional ADB helper to debloat running MuMuPlayer Android 15 VMs. Python 3.8+, stdlib only.
 
-  vm_debloat.py status  [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--launcher] [--ksu-modules]
-  vm_debloat.py apply   [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--launcher] [--ksu-modules] [--dry-run] [-y]
-  vm_debloat.py restore [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--launcher] [--ksu-modules] [--dry-run]
+  vm_debloat.py status  [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--launcher] [--ksu-modules] [--all] [--base]
+  vm_debloat.py apply   [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--launcher] [--ksu-modules] [--all] [--base] [--dry-run] [-y]
+  vm_debloat.py restore [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--launcher] [--ksu-modules] [--all] [--base] [--dry-run]
 
 Tiers:
   default     MuMu/NetEase bloat only (store, acc, shared SDK, cloner, OAID, NLP, Chromium)
@@ -27,10 +27,19 @@ Optional replacements & root features (root flags require su granted to Shell in
   --hosts         Block 22 MuMu/NetEase telemetry & ad domains. If bindhosts is installed,
                   manages a marked block inside /data/adb/bindhosts/blacklist.txt; otherwise
                   creates a reversible KernelSU overlay at /data/adb/modules/mumu_vm_hosts.
+  --all           Preset: --system --keyboard --launcher --ksu-modules --hosts (--no-gms stays opt-in).
+  --base          Write/inspect/clear the provisioning payload inside base system.vdi (partition 8)
+                  so newly created VMs default to the selected features (requires debloat\\kernelsu.bat
+                  applied and MuMuPlayer closed; no ADB or running VM needed).
 """
-import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.request
+import argparse, glob, hashlib, io, json, os, re, shutil, subprocess, sys, tarfile, tempfile, time, urllib.request
 
-from debloat import Stop, confirm_purge, find_root
+from debloat import HERE, Stop, confirm_purge, find_root, running, writable
+from kernelsu import HELPERS, Patch, Vdi, find_base_partition, kind as ksu_kind
+
+BASE_MAGIC = 'MUMUBASE1'
+BASE_HDR_SIZE = 4096
+BASE_TAR_BLOCK = 4096
 
 KSU_MODULE = '/data/adb/modules/mumu_vm_debloat'
 KSU_HOSTS_MODULE = '/data/adb/modules/mumu_vm_hosts'
@@ -1036,6 +1045,363 @@ def process_vm(adb, vm, mode, targets, system_disk=False, hosts=False,
     print()
 
 
+def find_base_images(root):
+    return sorted(glob.glob(os.path.join(glob.escape(root), 'nx_device', '*', 'vms', '*-base', 'system.vdi')))
+
+
+def load_ksu_patches():
+    return [Patch(p) for p in sorted(glob.glob(os.path.join(HERE, 'kernelsu', '*.xz')))]
+
+
+def read_base_header(vdi):
+    """Return (p8_off, p8_size, meta_dict_or_None) for system.vdi partition 8."""
+    part = find_base_partition(vdi)
+    if not part:
+        return None, 0, None
+    off, sz = part
+    raw = vdi.read(off, BASE_HDR_SIZE).split(b'\x00', 1)[0].decode('utf-8', 'replace').strip()
+    if not raw.startswith(BASE_MAGIC + ' '):
+        return off, sz, None
+    parts = raw.split(' ', 4)
+    if len(parts) < 4:
+        return off, sz, None
+    try:
+        blocks = int(parts[2])
+    except ValueError:
+        return off, sz, None
+    meta = {
+        'id': parts[1],
+        'blocks': blocks,
+        'sha256': parts[3],
+        'manifest': {},
+    }
+    if len(parts) == 5:
+        try:
+            meta['manifest'] = json.loads(parts[4])
+        except ValueError:
+            pass
+    return off, sz, meta
+
+
+def render_base_post_mount():
+    return '\n'.join([
+        '#!/system/bin/sh',
+        'MB=/data/adb/mumu_base',
+        '[ -d "$MB" ] || exit 0',
+        'ID="$(cat "$MB/.id" 2>/dev/null || true)"',
+        'if [ -f "$MB/bloat_dirs.txt" ]; then',
+        '  EMPTY="$MB/empty"',
+        '  mkdir -p "$EMPTY"',
+        '  chmod 0755 "$EMPTY"',
+        '  while IFS= read -r d || [ -n "$d" ]; do',
+        '    [ -n "$d" ] || continue',
+        '    if [ -d "/$d" ]; then',
+        '      mount -o bind "$EMPTY" "/$d" 2>/dev/null || true',
+        '    fi',
+        '  done < "$MB/bloat_dirs.txt"',
+        'fi',
+        'if [ -f "$MB/Lawnchair.apk" ]; then',
+        '  for apk in /system/priv-app/Lawnchair*/*.apk; do',
+        '    [ -f "$apk" ] || continue',
+        '    chcon u:object_r:system_file:s0 "$MB/Lawnchair.apk" 2>/dev/null || true',
+        '    chmod 0644 "$MB/Lawnchair.apk"',
+        '    mount -o bind "$MB/Lawnchair.apk" "$apk" 2>/dev/null || true',
+        '  done',
+        '  if [ -n "$ID" ] && [ "$(cat "$MB/.lc_cache_id" 2>/dev/null)" != "$ID" ]; then',
+        '    rm -rf /data/system/package_cache/*Lawnchair* 2>/dev/null || true',
+        '    echo "$ID" > "$MB/.lc_cache_id"',
+        '  fi',
+        'fi',
+        'if [ -f "$MB/hosts" ] && [ ! -d /data/adb/modules/bindhosts ]; then',
+        '  chcon u:object_r:system_file:s0 "$MB/hosts" 2>/dev/null || true',
+        '  chmod 0644 "$MB/hosts"',
+        '  mount -o bind "$MB/hosts" /system/etc/hosts 2>/dev/null || true',
+        'fi',
+    ]) + '\n'
+
+
+def render_base_boot_completed():
+    return '\n'.join([
+        '#!/system/bin/sh',
+        'MB=/data/adb/mumu_base',
+        'LOG="$MB/provision.log"',
+        '[ -d "$MB" ] || exit 0',
+        'ID="$(cat "$MB/.id" 2>/dev/null || true)"',
+        '[ -n "$ID" ] || exit 0',
+        '[ "$(cat "$MB/.provisioned_id" 2>/dev/null)" = "$ID" ] && exit 0',
+        'exec >>"$LOG" 2>&1',
+        'echo "=== mumu_base provision $ID ==="',
+        'i=0',
+        'while [ "$i" -lt 90 ]; do',
+        '  [ "$(getprop sys.user_unlocked)" = "1" ] && pm path android >/dev/null 2>&1 && break',
+        '  sleep 1',
+        '  i=$((i + 1))',
+        'done',
+        'if [ -f "$MB/bloat_pkgs.txt" ]; then',
+        '  while IFS= read -r pkg || [ -n "$pkg" ]; do',
+        '    [ -n "$pkg" ] || continue',
+        '    pm uninstall --user 0 "$pkg" >/dev/null 2>&1 || pm disable-user --user 0 "$pkg" >/dev/null 2>&1 || true',
+        '  done < "$MB/bloat_pkgs.txt"',
+        'fi',
+        'if [ -f "$MB/fcitx5.apk" ]; then',
+        '  if pm install -r "$MB/fcitx5.apk"; then',
+        '    j=0',
+        '    while [ "$j" -lt 20 ]; do',
+        '      ime list -a -s 2>/dev/null | grep -qx "%s" && break' % FCITX5_IME,
+        '      sleep 1',
+        '      j=$((j + 1))',
+        '    done',
+        '    ime enable "%s" >/dev/null 2>&1 || true' % FCITX5_IME,
+        '    ime set "%s" >/dev/null 2>&1 || true' % FCITX5_IME,
+        '    CUR="$(settings get secure default_input_method 2>/dev/null || true)"',
+        '    if [ "$CUR" = "%s" ]; then' % FCITX5_IME,
+        '      settings put secure show_ime_with_hard_keyboard 0 >/dev/null 2>&1 || true',
+        '      am force-stop "%s" >/dev/null 2>&1 || true' % SOGOU_PKG,
+        '      pm disable-user --user 0 "%s" >/dev/null 2>&1 || true' % SOGOU_PKG,
+        '    fi',
+        '  fi',
+        'fi',
+        'if [ -f "$MB/Lawnchair.apk" ]; then',
+        '  cmd package install-existing --user 0 "%s" >/dev/null 2>&1 || true' % LAWNCHAIR_PKG,
+        '  pm enable --user 0 "%s" >/dev/null 2>&1 || true' % LAWNCHAIR_PKG,
+        '  cmd role add-role-holder --user 0 android.app.role.HOME "%s" >/dev/null 2>&1 || true' % LAWNCHAIR_PKG,
+        'fi',
+        'if [ -d "$MB/ksu" ] && [ -x /data/adb/ksud ]; then',
+        '  for z in "$MB"/ksu/*.zip; do',
+        '    [ -f "$z" ] || continue',
+        '    mid="$(basename "$z" .zip)"',
+        '    if [ ! -d "/data/adb/modules/$mid" ] && [ ! -d "/data/adb/modules_update/$mid" ]; then',
+        '      /data/adb/ksud module install "$z" || echo "WARN: ksud install failed for $mid"',
+        '    fi',
+        '  done',
+        'fi',
+        'if [ -f "$MB/hosts_domains.txt" ] && [ -d /data/adb/modules/bindhosts -o -d /data/adb/modules_update/bindhosts ]; then',
+        '  mkdir -p %s' % BINDHOSTS_DIR,
+        '  BL=%s' % BINDHOSTS_BLACKLIST,
+        '  touch "$BL"',
+        '  TMP="$BL.mumu_tmp"',
+        '  awk \'/%s/{s=1;next}/%s/{s=0;next}!s\' "$BL" > "$TMP"' % (HOSTS_MARK_BEGIN, HOSTS_MARK_END),
+        '  { echo "%s"; cat "$MB/hosts_domains.txt"; echo "%s"; } >> "$TMP"' % (HOSTS_MARK_BEGIN, HOSTS_MARK_END),
+        '  mv -f "$TMP" "$BL"',
+        'fi',
+        'echo "$ID" > "$MB/.provisioned_id"',
+        'echo "=== mumu_base provision done $ID ==="',
+    ]) + '\n'
+
+
+def _tar_add_bytes(tf, name, data, mode=0o644):
+    ti = tarfile.TarInfo(name=name)
+    ti.size = len(data)
+    ti.mode = mode
+    ti.uid = 0
+    ti.gid = 0
+    ti.mtime = 0
+    tf.addfile(ti, io.BytesIO(data))
+
+
+def build_base_tar(targets, cache_dir, keyboard=False, keyboard_apk=None,
+                   launcher=False, launcher_apk=None, hosts=False,
+                   ksu_modules=False, ksu_template=None):
+    """Build deterministic USTAR tar + 4096B MUMUBASE1 header for system.vdi partition 8."""
+    bloat_pkgs = [pkg for pkg, _, _, _ in targets]
+    bloat_dirs = [rel for _, rel, _, _ in targets if rel]
+    features = ['debloat']
+    ksu_ids = []
+    manifest = {
+        'version': 1,
+        'features': features,
+        'bloat_pkgs': len(bloat_pkgs),
+        'bloat_dirs': len(bloat_dirs),
+        'ksu_modules': ksu_ids,
+    }
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode='w', format=tarfile.USTAR_FORMAT) as tf:
+        _tar_add_bytes(tf, 'post_mount.sh', render_base_post_mount().encode('utf-8'), 0o755)
+        _tar_add_bytes(tf, 'boot_completed.sh', render_base_boot_completed().encode('utf-8'), 0o755)
+        _tar_add_bytes(tf, 'bloat_pkgs.txt', ('\n'.join(bloat_pkgs) + ('\n' if bloat_pkgs else '')).encode('utf-8'))
+        _tar_add_bytes(tf, 'bloat_dirs.txt', ('\n'.join(bloat_dirs) + ('\n' if bloat_dirs else '')).encode('utf-8'))
+        if keyboard:
+            local_apk = os.path.abspath(keyboard_apk) if keyboard_apk else download_cached(
+                FCITX5_URL, cache_dir, FCITX5_APK_NAME, expected_sha256=FCITX5_SHA256)
+            if not os.path.isfile(local_apk):
+                raise Stop('Fcitx5-android APK not found: %s' % local_apk)
+            with open(local_apk, 'rb') as f:
+                _tar_add_bytes(tf, 'fcitx5.apk', f.read())
+            features.append('keyboard:fcitx5')
+        if launcher:
+            unsigned = os.path.abspath(launcher_apk) if launcher_apk else download_cached(
+                LAWNCHAIR_URL, cache_dir, 'Lawnchair.16.0.0.Beta.1.0.apk')
+            if not os.path.isfile(unsigned):
+                raise Stop('Lawnchair APK not found: %s' % unsigned)
+            signed = os.path.join(cache_dir, 'Lawnchair.16.0.0.Beta.1.0-platform-signed.apk')
+            if not os.path.isfile(signed) or os.path.getsize(signed) == 0:
+                sign_platform_apk(unsigned, signed, cache_dir)
+            with open(signed, 'rb') as f:
+                _tar_add_bytes(tf, 'Lawnchair.apk', f.read())
+            features.append('launcher:lawnchair16')
+        if hosts:
+            _tar_add_bytes(tf, 'hosts', render_hosts().encode('utf-8'))
+            _tar_add_bytes(tf, 'hosts_domains.txt', ('\n'.join(HOSTS_BLOCKLIST) + '\n').encode('utf-8'))
+            features.append('hosts')
+        if ksu_modules:
+            for m in ksu_template:
+                mid = m['id']
+                rver, zip_url = resolve_module_url(m)
+                fname = 'ksu_%s_%s.zip' % (mid, re.sub(r'[^A-Za-z0-9._-]', '_', rver or 'latest'))
+                local_zip = download_cached(zip_url, cache_dir, fname, timeout=180)
+                with open(local_zip, 'rb') as f:
+                    _tar_add_bytes(tf, 'ksu/%s.zip' % mid, f.read())
+                ksu_ids.append(mid)
+            features.append('ksu-modules')
+        manifest['features'] = features
+        manifest['ksu_modules'] = ksu_ids
+        _tar_add_bytes(tf, 'manifest.json', json.dumps(manifest, separators=(',', ':')).encode('utf-8'))
+    raw_tar = buf.getvalue()
+    rem = len(raw_tar) % BASE_TAR_BLOCK
+    if rem:
+        raw_tar += bytes(BASE_TAR_BLOCK - rem)
+    blocks = len(raw_tar) // BASE_TAR_BLOCK
+    sha = hashlib.sha256(raw_tar).hexdigest()
+    pid = sha[:12]
+    hdr_line = ('%s %s %d %s %s\n' % (BASE_MAGIC, pid, blocks, sha, json.dumps(manifest, separators=(',', ':')))).encode('utf-8')
+    if len(hdr_line) > BASE_HDR_SIZE:
+        raise Stop('base header exceeded %d bytes' % BASE_HDR_SIZE)
+    hdr = hdr_line + bytes(BASE_HDR_SIZE - len(hdr_line))
+    return raw_tar, hdr, manifest
+
+
+def status_base(root):
+    images = find_base_images(root)
+    if not images:
+        raise Stop('no MuMu 15 base system.vdi found under %s' % root)
+    patches = load_ksu_patches()
+    for cur in images:
+        name = os.path.basename(os.path.dirname(cur))
+        patch, state = ksu_kind(cur, patches)
+        hook_ok = bool(patch and state == 'patched' and patch.info.get('base_hook'))
+        print('=== Base image: %s ===' % name)
+        if hook_ok:
+            print('hook:    ready (KernelSU %s with MUMUBASE1 extractor)' % patch.info['kernelsu'])
+        else:
+            print('hook:    NOT READY (state=%s; close MuMu and run debloat\\kernelsu.bat first)' % (state or 'unknown'))
+        with Vdi(cur) as v:
+            p8_off, p8_sz, meta = read_base_header(v)
+        if p8_off is None:
+            print('payload: partition 8 not found')
+        elif not meta:
+            print('payload: none (p8 size: %d MB)' % (p8_sz >> 20))
+        else:
+            m = meta.get('manifest') or {}
+            sz_mb = (meta['blocks'] * BASE_TAR_BLOCK) / (1024 * 1024)
+            print('payload: id=%s size=%.1f MB / %d MB' % (meta['id'], sz_mb, p8_sz >> 20))
+            print('         features=%s | bloat_pkgs=%s bloat_dirs=%s | ksu=%s' % (
+                ','.join(m.get('features') or ()), m.get('bloat_pkgs', '?'), m.get('bloat_dirs', '?'),
+                ','.join(m.get('ksu_modules') or ()) or 'none'))
+
+
+def apply_base(root, targets, cache_dir, keyboard=False, keyboard_apk=None,
+               launcher=False, launcher_apk=None, hosts=False,
+               ksu_modules=False, ksu_template=None, dry_run=False):
+    if not dry_run:
+        busy = running(root, HELPERS)
+        if busy:
+            raise Stop('MuMuPlayer is running (%s). Close the VM, exit MuMu from the tray, then run this again.' % ', '.join(busy))
+    images = find_base_images(root)
+    if not images:
+        raise Stop('no MuMu 15 base system.vdi found under %s' % root)
+    patches = load_ksu_patches()
+    feats = ['debloat']
+    if keyboard:
+        feats.append('keyboard:fcitx5')
+    if launcher:
+        feats.append('launcher:lawnchair16')
+    if hosts:
+        feats.append('hosts')
+    if ksu_modules:
+        feats.append('ksu-modules(%d)' % len(ksu_template or ()))
+    if dry_run:
+        for cur in images:
+            name = os.path.basename(os.path.dirname(cur))
+            patch, state = ksu_kind(cur, patches)
+            hook_ok = bool(patch and state == 'patched' and patch.info.get('base_hook'))
+            print('dry-run  base %s: hook=%s | features=%s | pkgs=%d dirs=%d' % (
+                name, 'ready' if hook_ok else 'NOT READY', ','.join(feats),
+                len(targets), sum(1 for _, r, _, _ in targets if r)))
+        return
+    # Validate all target images before downloading/building payload
+    ready = []
+    for cur in images:
+        name = os.path.basename(os.path.dirname(cur))
+        patch, state = ksu_kind(cur, patches)
+        if not patch or state != 'patched' or not patch.info.get('base_hook'):
+            raise Stop(
+                '%s does not have the latest KernelSU base-image hook (state=%s). '
+                'Close MuMuPlayer and run debloat\\kernelsu.bat first.' % (name, state or 'unknown')
+            )
+        with Vdi(cur) as v:
+            part = find_base_partition(v)
+        if not part:
+            raise Stop('%s has no usable partition 8 for base payload.' % name)
+        p8_off, p8_sz = part
+        for at, n in patch.info['ranges']:
+            if max(at, p8_off) < min(at + n, p8_off + p8_sz):
+                raise Stop('%s partition 8 overlaps KernelSU patch ranges.' % name)
+        ready.append((cur, name, p8_off, p8_sz))
+    tar_bytes, hdr_bytes, manifest = build_base_tar(
+        targets, cache_dir,
+        keyboard=keyboard, keyboard_apk=keyboard_apk,
+        launcher=launcher, launcher_apk=launcher_apk,
+        hosts=hosts, ksu_modules=ksu_modules, ksu_template=ksu_template,
+    )
+    need = BASE_HDR_SIZE + len(tar_bytes)
+    for cur, name, p8_off, p8_sz in ready:
+        if need > p8_sz:
+            raise Stop('base payload (%.1f MB) exceeds %s partition 8 (%d MB).' % (
+                need / (1024 * 1024), name, p8_sz >> 20))
+        writable(cur)
+        with Vdi(cur, 'r+b') as v:
+            v.write(p8_off, bytes(BASE_HDR_SIZE))
+            v.write(p8_off + BASE_HDR_SIZE, tar_bytes)
+            v.finish()
+            v.write(p8_off, hdr_bytes)
+            v.finish()
+        with Vdi(cur) as v:
+            _, _, meta = read_base_header(v)
+            if not meta or meta['sha256'] != hashlib.sha256(tar_bytes).hexdigest():
+                raise Stop('verification failed reading back base header from %s' % name)
+            got = v.read(p8_off + BASE_HDR_SIZE, len(tar_bytes))
+            if hashlib.sha256(got).hexdigest() != meta['sha256']:
+                raise Stop('verification failed reading back base payload from %s' % name)
+        print('patched  %s: id=%s (%.1f MB) features=%s' % (
+            name, meta['id'], len(tar_bytes) / (1024 * 1024), ','.join(manifest['features'])))
+    print('note:    new VMs apply this on first boot; KernelSU modules activate on second boot.')
+
+
+def restore_base(root, dry_run=False):
+    if not dry_run:
+        busy = running(root, HELPERS)
+        if busy:
+            raise Stop('MuMuPlayer is running (%s). Close the VM, exit MuMu from the tray, then run this again.' % ', '.join(busy))
+    images = find_base_images(root)
+    if not images:
+        raise Stop('no MuMu 15 base system.vdi found under %s' % root)
+    for cur in images:
+        name = os.path.basename(os.path.dirname(cur))
+        with Vdi(cur) as v:
+            p8_off, _, meta = read_base_header(v)
+        if p8_off is None or not meta:
+            print('ok       %s: no base payload present' % name)
+            continue
+        if dry_run:
+            print('dry-run  base %s: clear MUMUBASE1 header (id=%s)' % (name, meta['id']))
+            continue
+        writable(cur)
+        with Vdi(cur, 'r+b') as v:
+            v.write(p8_off, bytes(BASE_HDR_SIZE))
+            v.finish()
+        print('cleared  %s: removed base payload header (id=%s)' % (name, meta['id']))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('mode', nargs='?', default='status', choices=('status', 'apply', 'restore'))
@@ -1060,15 +1426,49 @@ def main():
                     help='install/manage KernelSU module stack from template')
     ap.add_argument('--ksu-template', default=DEFAULT_KSU_TEMPLATE,
                     help='KernelSU module template JSON (default: debloat/ksu_modules.json)')
+    ap.add_argument('--all', action='store_true',
+                    help='preset: enable --system --keyboard --launcher --ksu-modules --hosts (--no-gms stays opt-in)')
+    ap.add_argument('--base', action='store_true',
+                    help='patch/inspect/clear the base system.vdi provisioning payload (no running VM needed)')
     ap.add_argument('--force', action='store_true', help='reinstall already-installed KernelSU modules')
     ap.add_argument('--cache-dir', help='override local download cache directory')
     ap.add_argument('--dry-run', action='store_true', help='show what would change without modifying the VM')
     ap.add_argument('-y', '--yes', action='store_true', help='confirm permanent deletion without prompting')
     a = ap.parse_args()
 
+    if a.all:
+        a.system = True
+        a.keyboard = True
+        a.launcher = True
+        a.ksu_modules = True
+        a.hosts = True
+
     targets = build_targets(include_system=a.system, no_gms=a.no_gms, extra_pkgs=a.pkg)
     ksu_tpl = load_ksu_template(a.ksu_template) if a.ksu_modules else None
     root = find_root(a.root)
+    if a.base:
+        if a.vms:
+            raise Stop('-v/--vm cannot be combined with --base.')
+        if a.system_disk:
+            raise Stop('--system-disk is not needed with --base (system APK dirs are bind-masked automatically).')
+        cache_dir = a.cache_dir or default_cache_dir()
+        print('MuMuPlayer in %s (base image mode)\n' % root)
+        if a.mode == 'status':
+            status_base(root)
+        elif a.mode == 'apply':
+            apply_base(
+                root, targets, cache_dir,
+                keyboard=a.keyboard, keyboard_apk=a.keyboard_apk,
+                launcher=a.launcher, launcher_apk=a.launcher_apk,
+                hosts=a.hosts, ksu_modules=a.ksu_modules, ksu_template=ksu_tpl,
+                dry_run=a.dry_run,
+            )
+            print('\nDone.')
+        else:
+            restore_base(root, dry_run=a.dry_run)
+            print('\nDone.')
+        return
+
     adb = find_adb(root)
     if not adb:
         raise Stop('adb.exe not found in %s or PATH.' % root)

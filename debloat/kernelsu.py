@@ -119,6 +119,57 @@ def file_sum(path, copy_to=None):
     return h.hexdigest()
 
 
+def parse_mbr_ebr(vdi):
+    """Parse MBR primary partitions and EBR logical chain into [(part_num, ptype, lba, cnt), ...]."""
+    mbr = vdi.read(0, 512)
+    parts, ext_base = [], None
+    for i in range(4):
+        ptype = mbr[446 + i * 16 + 4]
+        lba, cnt = struct.unpack_from('<II', mbr, 446 + i * 16 + 8)
+        if not ptype:
+            continue
+        if ptype in (0x05, 0x0f):
+            ext_base = lba
+        else:
+            parts.append((i + 1, ptype, lba, cnt))
+    if ext_base is not None:
+        cur, idx = ext_base, 5
+        while cur:
+            ebr = vdi.read(cur * 512, 512)
+            if ebr[510:512] != b'\x55\xaa':
+                break
+            p1_t = ebr[446 + 4]
+            p1_lba, p1_cnt = struct.unpack_from('<II', ebr, 446 + 8)
+            if p1_t:
+                parts.append((idx, p1_t, cur + p1_lba, p1_cnt))
+                idx += 1
+            p2_t = ebr[446 + 16 + 4]
+            p2_lba, _ = struct.unpack_from('<II', ebr, 446 + 16 + 8)
+            if p2_t and p2_lba:
+                cur = ext_base + p2_lba
+            else:
+                break
+    return parts
+
+
+def find_base_partition(vdi):
+    """Return (offset_bytes, size_bytes) of partition 8 (unused 512 MB slot) or None."""
+    for pnum, ptype, lba, cnt in parse_mbr_ebr(vdi):
+        if pnum == 8 and ptype == 0x83 and cnt * 512 >= (64 << 20):
+            return lba * 512, cnt * 512
+    return None
+
+
+def has_base_payload(path):
+    """Return True when system.vdi partition 8 begins with a MUMUBASE1 header."""
+    with Vdi(path) as v:
+        part = find_base_partition(v)
+        if not part:
+            return False
+        off, _ = part
+        return v.read(off, 10) == b'MUMUBASE1 '
+
+
 def kind(path, patches):
     """(patch, 'stock' | 'outdated' | 'patched') judged by the places the patch touches, or (None, None)."""
     with Vdi(path) as v:
@@ -201,7 +252,7 @@ def image_job(root, mode, untested, purge=False, yes=False):
         if state == 'patched':
             label = 'KernelSU %s, loadable module' % info['kernelsu']
         elif state == 'outdated':
-            label = 'KernelSU %s (older patch without UID 1000 APK installer fix; run apply to update)' % info['kernelsu']
+            label = 'KernelSU %s (older patch; run apply to update with UID 1000 APK installer & base-image hook)' % info['kernelsu']
         else:
             label = 'stock, KernelSU 3.2.5 built in'
         if mode == 'status':
@@ -230,6 +281,8 @@ def image_job(root, mode, untested, purge=False, yes=False):
                 raise Stop('%d MB of free space is needed on this drive. Nothing was changed.' % (need >> 20))
             if state == 'stock':
                 expected_in = info['stock_file']
+            elif has_base_payload(cur):
+                expected_in = None
             else:
                 with Vdi(cur) as v:
                     rh = hashlib.sha256()
