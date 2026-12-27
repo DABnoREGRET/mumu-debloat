@@ -25,12 +25,10 @@ class FakeVm:
         self.has_ksu = has_ksu
         self.ksu_mod = False
         self.ksu_hosts_mod = False
-        self.ksu_launcher_mod = False
         self.has_bindhosts = False
         self.bindhosts_blacklist = '# user header\nexample.com\n'
         self.installed_ksu_mods = {}
         self.hosts_cmd = ''
-        self.launcher_sha = ''
         self.sys_server_pid = 100
         self.home_role = 'app.lawnchair'
         self.ime_installed = ['com.sohu.inputmethod.sogou.chuizi/.SogouIME']
@@ -51,7 +49,7 @@ class FakeVm:
             'com.android.gsf': ('/system/system_ext/priv-app/GSF/GSF.apk', True, False, False),
             'com.example.bloat': ('/data/app/bloat/base.apk', True, False, False),
             vm_debloat.SOGOU_PKG: ('/system/priv-app/Sogou/Sogou.apk', True, False, False),
-            vm_debloat.LAWNCHAIR_STOCK_PKG: ('/system/priv-app/Lawnchair_overseas/Lawnchair.apk', True, False, False),
+            'app.lawnchair': ('/system/priv-app/Lawnchair_overseas/Lawnchair.apk', True, False, False),
         }
 
     def shell(self, cmd):
@@ -85,9 +83,6 @@ class FakeVm:
             if not self.fail_ime_set:
                 self.ime_default = ime
             return 0, 'Input method %s selected' % ime
-        if cmd == 'pm uninstall ' + vm_debloat.LAWNCHAIR16_PKG:
-            self.pkgs.pop(vm_debloat.LAWNCHAIR16_PKG, None)
-            return 0, 'Success'
         if cmd.startswith('cmd role get-role-holders '):
             return 0, self.home_role
         if cmd.startswith('cmd role add-role-holder '):
@@ -164,16 +159,6 @@ class FakeVm:
             if 'setprop ctl.restart zygote' in cmd:
                 self.sys_server_pid += 1
                 return 0, ''
-            if 'sha256sum ' in cmd:
-                return 0, self.launcher_sha + '  ' + self.pkgs[vm_debloat.LAWNCHAIR_STOCK_PKG][0]
-            if 'test -d ' + vm_debloat.KSU_LAUNCHER_MODULE in cmd:
-                return 0, 'YES' if self.ksu_launcher_mod else 'NO'
-            if vm_debloat.KSU_LAUNCHER_MODULE in cmd and 'mount -o bind' in cmd:
-                self.ksu_launcher_mod = True
-                return 0, ''
-            if 'rm -rf ' + vm_debloat.KSU_LAUNCHER_MODULE in cmd:
-                self.ksu_launcher_mod = False
-                return 0, ''
             if 'test -d ' + vm_debloat.KSU_HOSTS_MODULE in cmd:
                 return 0, 'YES' if self.ksu_hosts_mod else 'NO'
             if 'test -d ' + vm_debloat.KSU_MODULE in cmd:
@@ -230,10 +215,7 @@ class VmDebloatTests(unittest.TestCase):
                     if '%s:%s' % (v.info['adb_host_ip'], v.info['adb_port']) == dev:
                         return v.shell(args[3])
             if args[:1] == ('-s',) and len(args) >= 3 and args[2] == 'install':
-                if 'lc' in str(args[-1]).lower():
-                    self.vms[0].pkgs[vm_debloat.LAWNCHAIR16_PKG] = ('/data/app/lc16/base.apk', True, False, False)
-                else:
-                    self.vms[0].ime_installed.append(vm_debloat.FCITX5_IME)
+                self.vms[0].ime_installed.append(vm_debloat.FCITX5_IME)
                 return 0, 'Success'
             if args[:1] == ('-s',) and len(args) >= 3 and args[2] == 'push':
                 return 0, '1 file pushed'
@@ -384,26 +366,6 @@ class VmDebloatTests(unittest.TestCase):
         self.assertTrue(self.vms[0].ime_default.startswith(vm_debloat.SOGOU_PKG + '/'))
         self.assertIsNone(self.vms[0].show_ime_with_hard_keyboard)
 
-    def test_launcher_replace_and_restore(self):
-        fake_lc = os.path.join(self.tmp, 'lc16.apk')
-        with open(fake_lc, 'wb') as f:
-            f.write(b'fake-lc16')
-        # Works rootless (no root, no java/openssl)
-        self.vms[0].root = False
-        dout = self._run(['apply', '--launcher', '--launcher-apk', fake_lc, '--dry-run'])
-        self.assertIn('dry-run  launcher', dout)
-        self.assertIn(vm_debloat.LAWNCHAIR16_PKG, dout)
-        out = self._run(['apply', '--launcher', '--launcher-apk', fake_lc])
-        self.assertIn('Lawnchair 16 Nightly active as HOME', out)
-        self.assertEqual(self.vms[0].home_role, vm_debloat.LAWNCHAIR16_PKG)
-        sout = self._run(['status', '--launcher'])
-        self.assertIn('Lawnchair16=active', sout)
-        self.assertIn('StockQuickStep=active', sout)
-        rout = self._run(['restore', '--launcher'])
-        self.assertIn('restored launcher', rout)
-        self.assertEqual(self.vms[0].home_role, vm_debloat.LAWNCHAIR_STOCK_PKG)
-        self.assertNotIn(vm_debloat.LAWNCHAIR16_PKG, self.vms[0].pkgs)
-
     def test_ksu_modules_template_and_install(self):
         tpl = vm_debloat.load_ksu_template(vm_debloat.DEFAULT_KSU_TEMPLATE)
         ids = [m['id'] for m in tpl]
@@ -482,12 +444,8 @@ class VmDebloatTests(unittest.TestCase):
     def test_base_image_apply_status_restore(self):
         vdi_path = self._make_fake_base_vdi()
         fake_kb = os.path.join(self.tmp, 'fcitx5.apk')
-        fake_lc = os.path.join(self.tmp, 'lc16.apk')
-        lc_bytes = b'fake-lawnchair16-nightly'
         with open(fake_kb, 'wb') as f:
             f.write(b'fake-fcitx5-apk')
-        with open(fake_lc, 'wb') as f:
-            f.write(lc_bytes)
 
         class FakePatch:
             def __init__(self, base_hook):
@@ -509,13 +467,13 @@ class VmDebloatTests(unittest.TestCase):
             sout = self._run(['status', '--base'])
             self.assertIn('NOT READY', sout)
             with self.assertRaises(vm_debloat.Stop):
-                self._run(['apply', '--base', '--all', '--keyboard-apk', fake_kb, '--launcher-apk', fake_lc])
+                self._run(['apply', '--base', '--all', '--keyboard-apk', fake_kb])
 
         with mock.patch.object(vm_debloat, 'running', return_value=['MuMuNxMain.exe']), \
              mock.patch.object(vm_debloat, 'load_ksu_patches', return_value=[FakePatch(True)]), \
              mock.patch.object(vm_debloat, 'ksu_kind', return_value=(FakePatch(True), 'patched')):
             with self.assertRaises(vm_debloat.Stop):
-                self._run(['apply', '--base', '--all', '--keyboard-apk', fake_kb, '--launcher-apk', fake_lc])
+                self._run(['apply', '--base', '--all', '--keyboard-apk', fake_kb])
 
         with mock.patch.object(vm_debloat, 'running', return_value=[]), \
              mock.patch.object(vm_debloat, 'load_ksu_patches', return_value=[FakePatch(True)]), \
@@ -524,10 +482,10 @@ class VmDebloatTests(unittest.TestCase):
             dout = self._run(['apply', '--base', '--all', '--dry-run'])
             self.assertIn('dry-run  base', dout)
             self.assertIn('hook=ready', dout)
-            out = self._run(['apply', '--base', '--all', '--keyboard-apk', fake_kb, '--launcher-apk', fake_lc])
+            out = self._run(['apply', '--base', '--all', '--keyboard-apk', fake_kb])
             self.assertIn('patched  Fake-15.0-base', out)
             self.assertIn('keyboard:fcitx5', out)
-            self.assertIn('launcher:lawnchair16-nightly', out)
+            self.assertNotIn('launcher:', out)
             self.assertIn('ksu-modules', out)
             sout = self._run(['status', '--base'])
             self.assertIn('hook:    ready', sout)
@@ -541,18 +499,16 @@ class VmDebloatTests(unittest.TestCase):
                 with tarfile.open(fileobj=io.BytesIO(tar_data), mode='r:') as tf:
                     names = tf.getnames()
                     for req in ('post_mount.sh', 'boot_completed.sh', 'manifest.json', 'bloat_dirs.txt',
-                                'bloat_pkgs.txt', 'fcitx5.apk', 'lawnchair16.apk', 'hosts', 'hosts_domains.txt'):
+                                'bloat_pkgs.txt', 'fcitx5.apk', 'hosts', 'hosts_domains.txt'):
                         self.assertIn(req, names)
+                    self.assertNotIn('lawnchair16.apk', names)
                     pm_sh = tf.extractfile('post_mount.sh').read()
                     bc_sh = tf.extractfile('boot_completed.sh').read()
                     self.assertNotIn(b'\r', pm_sh)
                     self.assertIn(b'rm -rf /data/system/package_cache/*', pm_sh)
                     self.assertNotIn(b'/system/priv-app/Lawnchair', pm_sh)
                     self.assertNotIn(b'\r', bc_sh)
-                    self.assertIn(b'lawnchair16.apk', bc_sh)
-                    self.assertIn(vm_debloat.LAWNCHAIR16_PKG.encode(), bc_sh)
-                    self.assertGreaterEqual(tf.getmember('lawnchair16.apk').mtime, 1798329600)
-                    self.assertEqual(tf.extractfile('lawnchair16.apk').read(), lc_bytes)
+                    self.assertNotIn(b'lawnchair16.apk', bc_sh)
                     self.assertTrue(any(n.startswith('ksu/') and n.endswith('.zip') for n in names))
             # Restore clears header cleanly
             rout = self._run(['restore', '--base'])

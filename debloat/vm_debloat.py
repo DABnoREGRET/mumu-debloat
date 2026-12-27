@@ -1,8 +1,8 @@
 """Optional ADB helper to debloat running MuMuPlayer Android 15 VMs. Python 3.8+, stdlib only.
 
-  vm_debloat.py status  [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--launcher] [--ksu-modules] [--all] [--base]
-  vm_debloat.py apply   [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--launcher] [--ksu-modules] [--all] [--base] [--dry-run] [-y]
-  vm_debloat.py restore [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--launcher] [--ksu-modules] [--all] [--base] [--dry-run]
+  vm_debloat.py status  [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--ksu-modules] [--all] [--base]
+  vm_debloat.py apply   [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--ksu-modules] [--all] [--base] [--dry-run] [-y]
+  vm_debloat.py restore [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--ksu-modules] [--all] [--base] [--dry-run]
 
 Tiers:
   default     MuMu/NetEase bloat only (store, acc, shared SDK, cloner, OAID, NLP, Chromium)
@@ -18,16 +18,12 @@ Optional replacements & root features (root flags require su granted to Shell in
   --keyboard      Install Fcitx5-android 0.1.3 (x86_64), verify it active, set
                   show_ime_with_hard_keyboard=0, then disable Sogou keyboard.
                   Use --keyboard-apk PATH to supply a local APK.
-  --launcher      Install Lawnchair 16 Nightly (app.lawnchair.nightly) side-by-side as the
-                  default HOME launcher, keeping stock app.lawnchair untouched for Android 15
-                  QuickStep/Recents/Back/Home (rootless, no re-signing needed).
-                  Use --launcher-apk PATH to supply a local APK.
   --ksu-modules   Install/manage the KernelSU module stack from debloat/ksu_modules.json
                   (override with --ksu-template PATH; add --force to reinstall existing).
   --hosts         Block 22 MuMu/NetEase telemetry & ad domains. If bindhosts is installed,
                   manages a marked block inside /data/adb/bindhosts/blacklist.txt; otherwise
                   creates a reversible KernelSU overlay at /data/adb/modules/mumu_vm_hosts.
-  --all           Preset: --system --keyboard --launcher --ksu-modules --hosts (--no-gms stays opt-in).
+  --all           Preset: --system --keyboard --ksu-modules --hosts (--no-gms stays opt-in).
   --base          Write/inspect/clear the provisioning payload inside base system.vdi (partition 8)
                   so newly created VMs default to the selected features (requires debloat\\kernelsu.bat
                   applied and MuMuPlayer closed; no ADB or running VM needed).
@@ -43,8 +39,6 @@ BASE_TAR_BLOCK = 4096
 
 KSU_MODULE = '/data/adb/modules/mumu_vm_debloat'
 KSU_HOSTS_MODULE = '/data/adb/modules/mumu_vm_hosts'
-KSU_LAUNCHER_MODULE = '/data/adb/modules/mumu_vm_launcher'
-KSU_LAUNCHER_HOOK = '/data/adb/post-fs-data.d/00_mumu_launcher.sh'
 BINDHOSTS_DIR = '/data/adb/bindhosts'
 BINDHOSTS_BLACKLIST = '/data/adb/bindhosts/blacklist.txt'
 HOSTS_MARK_BEGIN = '# BEGIN mumu-debloat'
@@ -56,11 +50,6 @@ FCITX5_IME = 'org.fcitx.fcitx5.android/.input.FcitxInputMethodService'
 FCITX5_APK_NAME = 'org.fcitx.fcitx5.android-0.1.3-0-g048f581c-x86_64-release.apk'
 FCITX5_URL = 'https://github.com/fcitx5-android/fcitx5-android/releases/download/0.1.3/org.fcitx.fcitx5.android-0.1.3-0-g048f581c-x86_64-release.apk'
 FCITX5_SHA256 = 'aaeb569fc3e9e8ec532b0ea33be39ce77b143c8add824d172f17356ddc3b9ed2'
-
-LAWNCHAIR_STOCK_PKG = 'app.lawnchair'
-LAWNCHAIR16_PKG = 'app.lawnchair.nightly'
-LAWNCHAIR16_RELEASE_API = 'https://api.github.com/repos/LawnchairLauncher/lawnchair/releases/tags/nightly'
-LAWNCHAIR16_ASSET_RE = re.compile(r'^Lawnchair\.Debug\.16-dev\.Nightly-.*\.apk$')
 
 DEFAULT_KSU_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ksu_modules.json')
 SAFE_ID_RE = re.compile(r'^[A-Za-z0-9._-]+$')
@@ -605,70 +594,6 @@ def restore_keyboard(adb, dev, dry_run=False):
         print('restored keyboard: %s enabled (IME id not found)' % SOGOU_PKG)
 
 
-def resolve_lawnchair16_url():
-    data = json.loads(http_get_bytes(LAWNCHAIR16_RELEASE_API).decode('utf-8'))
-    for asset in data.get('assets') or ():
-        name = asset.get('name', '')
-        if LAWNCHAIR16_ASSET_RE.match(name):
-            return name, asset['browser_download_url']
-    raise Stop('no Lawnchair 16 Nightly APK found in release metadata.')
-
-
-def status_launcher(adb, dev, all_pkgs, act_pkgs, dis_pkgs):
-    _, role = run_tool(adb, '-s', dev, 'shell', 'cmd role get-role-holders --user 0 android.app.role.HOME')
-    lc16 = classify(LAWNCHAIR16_PKG, all_pkgs, act_pkgs, dis_pkgs)
-    stock = classify(LAWNCHAIR_STOCK_PKG, all_pkgs, act_pkgs, dis_pkgs)
-    print('launcher: HOME=%s | Lawnchair16=%s | StockQuickStep=%s' % (role.strip() or '(none)', lc16, stock))
-
-
-def apply_launcher(adb, dev, cache_dir, apk_path=None, dry_run=False):
-    if dry_run:
-        src = apk_path or LAWNCHAIR16_RELEASE_API
-        print('dry-run  launcher: install %s (%s) side-by-side and set HOME role (keeps %s for Recents)' % (
-            LAWNCHAIR16_PKG, src, LAWNCHAIR_STOCK_PKG))
-        return
-    if apk_path:
-        local_apk = os.path.abspath(apk_path)
-    else:
-        fname, url = resolve_lawnchair16_url()
-        local_apk = download_cached(url, cache_dir, fname, timeout=180)
-    if not os.path.isfile(local_apk):
-        raise Stop('Lawnchair 16 APK not found: %s' % local_apk)
-    _, out = run_tool(adb, '-s', dev, 'install', '-r', local_apk, timeout=180)
-    if 'Success' not in out:
-        raise Stop('Lawnchair 16 install failed: %s' % out[:200])
-    print('install  Lawnchair 16 Nightly (%s)' % os.path.basename(local_apk))
-    for _ in range(5):
-        run_tool(adb, '-s', dev, 'shell', 'cmd role add-role-holder --user 0 android.app.role.HOME %s' % LAWNCHAIR16_PKG)
-        _, role = run_tool(adb, '-s', dev, 'shell', 'cmd role get-role-holders --user 0 android.app.role.HOME')
-        if LAWNCHAIR16_PKG in role.split():
-            break
-        time.sleep(1)
-    else:
-        raise Stop('Lawnchair 16 Nightly installed, but failed to acquire HOME role.')
-    run_tool(adb, '-s', dev, 'shell', 'am start -a android.intent.action.MAIN -c android.intent.category.HOME')
-    print('launcher Lawnchair 16 Nightly active as HOME (stock %s kept for Recents/Back/Home)' % LAWNCHAIR_STOCK_PKG)
-
-
-def restore_launcher(adb, dev, dry_run=False):
-    if dry_run:
-        print('dry-run  launcher: set HOME to %s, uninstall %s, remove legacy overlay if present' % (
-            LAWNCHAIR_STOCK_PKG, LAWNCHAIR16_PKG))
-        return
-    run_tool(adb, '-s', dev, 'shell', 'cmd role add-role-holder --user 0 android.app.role.HOME %s' % LAWNCHAIR_STOCK_PKG)
-    run_tool(adb, '-s', dev, 'shell', 'pm uninstall %s' % LAWNCHAIR16_PKG)
-    if check_root(adb, dev) and check_ksu_module(adb, dev, KSU_LAUNCHER_MODULE):
-        script = [
-            'for p in /system/priv-app/Lawnchair*/*.apk /system/priv-app/Lawnchair*/oat; do umount "$p" 2>/dev/null || true; done',
-            'rm -f %s' % KSU_LAUNCHER_HOOK,
-            'rm -rf %s' % KSU_LAUNCHER_MODULE,
-            'rm -rf /data/system/package_cache/* /data/dalvik-cache/*/*Lawnchair* 2>/dev/null || true',
-        ]
-        run_tool(adb, '-s', dev, 'shell', 'su -c %s' % sh_quote('; '.join(script)))
-        print('removed  legacy KernelSU launcher overlay (reboot VM to finish)')
-    print('restored launcher: stock %s active as HOME' % LAWNCHAIR_STOCK_PKG)
-
-
 def load_ksu_template(path):
     if not os.path.isfile(path):
         raise Stop('KernelSU module template not found: %s' % path)
@@ -796,7 +721,7 @@ def restore_ksu_modules(adb, dev, template, dry_run=False):
 
 
 def process_vm(adb, vm, mode, targets, system_disk=False, hosts=False,
-               keyboard=False, keyboard_apk=None, launcher=False, launcher_apk=None,
+               keyboard=False, keyboard_apk=None,
                ksu_modules=False, ksu_template=None, force=False, cache_dir=None,
                dry_run=False, yes=False):
     idx = vm.get('index', '?')
@@ -860,8 +785,6 @@ def process_vm(adb, vm, mode, targets, system_disk=False, hosts=False,
             counts['active'], counts['disabled'], counts['removed'], counts['absent']))
         if keyboard:
             status_keyboard(adb, dev, all_pkgs, act_pkgs, dis_pkgs)
-        if launcher:
-            status_launcher(adb, dev, all_pkgs, act_pkgs, dis_pkgs)
         if ksu_modules:
             status_ksu_modules(adb, dev, ksu_template)
         if system_disk or hosts:
@@ -880,7 +803,7 @@ def process_vm(adb, vm, mode, targets, system_disk=False, hosts=False,
             else:
                 print('root:    not granted to Shell (omit --system-disk/--hosts for rootless ADB mode)')
     else:
-        # Order matters: --hosts after --ksu-modules (so bindhosts is detected), --launcher last (restarts zygote).
+        # Order matters: --hosts after --ksu-modules (so bindhosts is detected).
         if system_disk:
             if mode == 'apply':
                 apply_system_disk(adb, dev, targets, dry_run=dry_run, yes=yes)
@@ -901,11 +824,6 @@ def process_vm(adb, vm, mode, targets, system_disk=False, hosts=False,
                 apply_hosts(adb, dev, dry_run=dry_run)
             else:
                 restore_hosts(adb, dev, dry_run=dry_run)
-        if launcher:
-            if mode == 'apply':
-                apply_launcher(adb, dev, cache_dir, apk_path=launcher_apk, dry_run=dry_run)
-            else:
-                restore_launcher(adb, dev, dry_run=dry_run)
     print()
 
 
@@ -1018,17 +936,6 @@ def render_base_boot_completed():
         '    fi',
         '  fi',
         'fi',
-        'if [ -f "$MB/lawnchair16.apk" ]; then',
-        '  if pm install -r "$MB/lawnchair16.apk"; then',
-        '    k=0',
-        '    while [ "$k" -lt 5 ]; do',
-        '      cmd role add-role-holder --user 0 android.app.role.HOME "%s" >/dev/null 2>&1 || true' % LAWNCHAIR16_PKG,
-        '      cmd role get-role-holders --user 0 android.app.role.HOME 2>/dev/null | grep -qw "%s" && break' % LAWNCHAIR16_PKG,
-        '      sleep 1',
-        '      k=$((k + 1))',
-        '    done',
-        '  fi',
-        'fi',
         'if [ -d "$MB/ksu" ] && [ -x /data/adb/ksud ]; then',
         '  for z in "$MB"/ksu/*.zip; do',
         '    [ -f "$z" ] || continue',
@@ -1063,8 +970,7 @@ def _tar_add_bytes(tf, name, data, mode=0o644):
 
 
 def build_base_tar(targets, cache_dir, keyboard=False, keyboard_apk=None,
-                   launcher=False, launcher_apk=None, hosts=False,
-                   ksu_modules=False, ksu_template=None):
+                   hosts=False, ksu_modules=False, ksu_template=None):
     """Build deterministic USTAR tar + 4096B MUMUBASE1 header for system.vdi partition 8."""
     bloat_pkgs = [pkg for pkg, _, _, _ in targets]
     bloat_dirs = [rel for _, rel, _, _ in targets if rel]
@@ -1091,17 +997,6 @@ def build_base_tar(targets, cache_dir, keyboard=False, keyboard_apk=None,
             with open(local_apk, 'rb') as f:
                 _tar_add_bytes(tf, 'fcitx5.apk', f.read())
             features.append('keyboard:fcitx5')
-        if launcher:
-            if launcher_apk:
-                local_lc = os.path.abspath(launcher_apk)
-            else:
-                fname, url = resolve_lawnchair16_url()
-                local_lc = download_cached(url, cache_dir, fname, timeout=180)
-            if not os.path.isfile(local_lc):
-                raise Stop('Lawnchair 16 APK not found: %s' % local_lc)
-            with open(local_lc, 'rb') as f:
-                _tar_add_bytes(tf, 'lawnchair16.apk', f.read())
-            features.append('launcher:lawnchair16-nightly')
         if hosts:
             _tar_add_bytes(tf, 'hosts', render_hosts().encode('utf-8'))
             _tar_add_bytes(tf, 'hosts_domains.txt', ('\n'.join(HOSTS_BLOCKLIST) + '\n').encode('utf-8'))
@@ -1163,8 +1058,7 @@ def status_base(root):
 
 
 def apply_base(root, targets, cache_dir, keyboard=False, keyboard_apk=None,
-               launcher=False, launcher_apk=None, hosts=False,
-               ksu_modules=False, ksu_template=None, dry_run=False):
+               hosts=False, ksu_modules=False, ksu_template=None, dry_run=False):
     if not dry_run:
         busy = running(root, HELPERS)
         if busy:
@@ -1176,8 +1070,6 @@ def apply_base(root, targets, cache_dir, keyboard=False, keyboard_apk=None,
     feats = ['debloat']
     if keyboard:
         feats.append('keyboard:fcitx5')
-    if launcher:
-        feats.append('launcher:lawnchair16-nightly')
     if hosts:
         feats.append('hosts')
     if ksu_modules:
@@ -1213,7 +1105,6 @@ def apply_base(root, targets, cache_dir, keyboard=False, keyboard_apk=None,
     tar_bytes, hdr_bytes, manifest = build_base_tar(
         targets, cache_dir,
         keyboard=keyboard, keyboard_apk=keyboard_apk,
-        launcher=launcher, launcher_apk=launcher_apk,
         hosts=hosts, ksu_modules=ksu_modules, ksu_template=ksu_template,
     )
     need = BASE_HDR_SIZE + len(tar_bytes)
@@ -1282,15 +1173,12 @@ def main():
     ap.add_argument('--keyboard', action='store_true',
                     help='replace Sogou keyboard with Fcitx5-android 0.1.3 (x86_64) and set show_ime_with_hard_keyboard=0')
     ap.add_argument('--keyboard-apk', help='local Fcitx5-android APK path (default: download 0.1.3 x86_64)')
-    ap.add_argument('--launcher', action='store_true',
-                    help='install Lawnchair 16 Nightly side-by-side as HOME (keeps stock app.lawnchair for Recents)')
-    ap.add_argument('--launcher-apk', help='local Lawnchair 16 Nightly APK path (default: download latest nightly)')
     ap.add_argument('--ksu-modules', action='store_true',
                     help='install/manage KernelSU module stack from template')
     ap.add_argument('--ksu-template', default=DEFAULT_KSU_TEMPLATE,
                     help='KernelSU module template JSON (default: debloat/ksu_modules.json)')
     ap.add_argument('--all', action='store_true',
-                    help='preset: enable --system --keyboard --launcher --ksu-modules --hosts (--no-gms stays opt-in)')
+                    help='preset: enable --system --keyboard --ksu-modules --hosts (--no-gms stays opt-in)')
     ap.add_argument('--base', action='store_true',
                     help='patch/inspect/clear the base system.vdi provisioning payload (no running VM needed)')
     ap.add_argument('--force', action='store_true', help='reinstall already-installed KernelSU modules')
@@ -1302,7 +1190,6 @@ def main():
     if a.all:
         a.system = True
         a.keyboard = True
-        a.launcher = True
         a.ksu_modules = True
         a.hosts = True
 
@@ -1322,7 +1209,6 @@ def main():
             apply_base(
                 root, targets, cache_dir,
                 keyboard=a.keyboard, keyboard_apk=a.keyboard_apk,
-                launcher=a.launcher, launcher_apk=a.launcher_apk,
                 hosts=a.hosts, ksu_modules=a.ksu_modules, ksu_template=ksu_tpl,
                 dry_run=a.dry_run,
             )
@@ -1342,7 +1228,6 @@ def main():
             adb, vm, a.mode, targets,
             system_disk=a.system_disk, hosts=a.hosts,
             keyboard=a.keyboard, keyboard_apk=a.keyboard_apk,
-            launcher=a.launcher, launcher_apk=a.launcher_apk,
             ksu_modules=a.ksu_modules, ksu_template=ksu_tpl,
             force=a.force, cache_dir=a.cache_dir,
             dry_run=a.dry_run, yes=a.yes,
