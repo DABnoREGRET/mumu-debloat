@@ -91,7 +91,7 @@ debloat\kernelsu.bat app
 ## Command Reference
 
 ```bat
-debloat\debloat.bat               :: apply debloat + VIP Theme + service delete (idempotent)
+debloat\debloat.bat               :: apply debloat + VIP Theme + service delete, then cleanup (idempotent)
 debloat\debloat.bat --purge       :: apply and permanently delete bloat (non-restorable)
 debloat\debloat.bat purge         :: permanently delete bloat and debloat_backup (non-restorable)
 debloat\debloat.bat status        :: inspect state without changing anything
@@ -104,17 +104,28 @@ debloat\kernelsu.bat status       :: show current KernelSU status in base image
 debloat\kernelsu.bat restore      :: restore system.vdi.ksu325.bak
 debloat\kernelsu.bat app          :: upgrade KernelSU Manager APK in running VMs
 
+debloat\cleanup.bat               :: delete logs, crash reports, telemetry and ad caches (install folder + AppData)
+debloat\cleanup.bat status        :: only show what cleanup would delete
+
 debloat\location.bat              :: open standalone Virtual Location map window
 debloat\location.bat -v 0         :: pre-select VM index 0
 
 debloat\vm_debloat.bat            :: remove MuMu bloat from running VMs via ADB
 debloat\vm_debloat.bat --system   :: complete system VM debloat (MuMu + AOSP/Google/telemetry)
 debloat\vm_debloat.bat --system --system-disk :: also remove system APKs via root/KernelSU module
-debloat\vm_debloat.bat --hosts        :: install KernelSU systemless /system/etc/hosts blocklist
+debloat\vm_debloat.bat --keyboard     :: replace Sogou with Plektra 26.12, set up from debloat\plektra.zip
+debloat\vm_debloat.bat --browser      :: install Cromite (Chromium, x86_64) as the default browser
+debloat\vm_debloat.bat --ksu-modules  :: install KernelSU module stack from debloat\ksu_modules.json
+debloat\vm_debloat.bat --hosts        :: block telemetry/ads (bindhosts or KernelSU overlay)
+debloat\vm_debloat.bat --all          :: --system --keyboard --browser --ksu-modules --hosts
+debloat\vm_debloat.bat --base --all   :: patch base system.vdi so new VMs default to everything
+debloat\vm_debloat.bat status --base  :: inspect base system.vdi provisioning payload
+debloat\vm_debloat.bat restore --base :: clear base system.vdi provisioning payload
+debloat\vm_debloat.bat fixboot       :: fix new VMs that hang on first boot, and the bad defaults they inherit
 debloat\vm_debloat.bat --no-gms       :: also remove Play Store, GMS, and GSF (opt-in)
 debloat\vm_debloat.bat status --system :: inspect in-VM package states without changing anything
 debloat\vm_debloat.bat restore --system :: re-enable / reinstall removed system packages
-debloat\vm_debloat.bat restore --hosts :: remove KernelSU hosts blocklist module
+debloat\vm_debloat.bat restore --hosts :: remove hosts blocklist / bindhosts block
 ```
 
 Add `--root "D:\MuMuPlayer"` after any command if MuMuPlayer is not auto-detected from the Windows registry. Permanent deletion (`purge` / `--purge` / `--perma-delete`) prompts for confirmation unless `--yes` (`-y`) is passed and **cannot be undone** — only reinstalling or repairing MuMuPlayer restores deleted files.
@@ -122,7 +133,7 @@ Add `--root "D:\MuMuPlayer"` after any command if MuMuPlayer is not auto-detecte
 ## What Gets Changed
 
 - **Manager:** removes login/account prompts, avatar button, Remote Play, mobile app menu item, Feedback, FAQ, Message Center, Game Boost/Zone shortcuts, and the left sidebar; widens VM rows (`788` → `860`).
-- **Optional in-VM ADB debloat (`debloat\vm_debloat.bat`):** optional helper for running Android 15 VMs. Default mode removes MuMu/NetEase bloat (`com.mumu.store`, `com.mumu.acc`, `com.mumu.shared.sdk`, `com.netease.mumu.cloner`, `com.nemu.oaidmanager`, `com.nemu.nlp`, `com.android.chromium`). Add `--system` (`--full`) for a complete system VM debloat (AOSP/Google/telemetry apps, falling back to `pm disable-user` for APEX packages), `--no-gms` to opt in to removing Play Store/GMS/GSF, `--pkg <name>` for custom packages (core keyboard/launcher/WebView/root packages are protected), `--system-disk` (`--root-purge`) to remove system APK dirs via root (deletes validated dirs on writable `/system`, or creates a reversible KernelSU whiteout module at `/data/adb/modules/mumu_vm_debloat` on read-only shared `system.vdi`), or `--hosts` to install a reversible KernelSU systemless `/system/etc/hosts` overlay at `/data/adb/modules/mumu_vm_hosts` blocking 22 MuMu/NetEase telemetry & ad domains.
+- **Optional in-VM ADB debloat (`debloat\vm_debloat.bat`):** optional helper for running Android 15 VMs. Every apply also removes the grey Chrome/Amaze download icons. With `--base`, new VMs start with a 5-place dock (Play Store, Cromite, Files, Plektra, Settings) and no "Gadget" folder: the first boot mounts a copy of MuMu's launcher patched from `debloat\launcher.json` (built by `src/build_launcher_edits.py`; another launcher version is left unpatched). With `--all`, Cromite and Plektra are built-in apps on those VMs: they can be disabled, not uninstalled. Add `--all` to apply `--system --keyboard --browser --ksu-modules --hosts` together (`--no-gms` remains opt-in). Add `--base` to write the selected provisioning payload directly into the shared base `system.vdi` (partition 8, requires `debloat\kernelsu.bat` applied and MuMu closed) so newly created VMs automatically apply debloat, Plektra, Cromite, hosts, and KernelSU modules on first boot (KernelSU modules activate on the VM's second boot). Default mode removes MuMu/NetEase bloat (`com.mumu.store`, `com.mumu.acc`, `com.mumu.shared.sdk`, `com.netease.mumu.cloner`, `com.nemu.oaidmanager`, `com.nemu.nlp`, `com.android.chromium`). Add `--system` (`--full`) for a complete system VM debloat (AOSP/Google/telemetry apps, falling back to `pm disable-user` for APEX packages), `--no-gms` to opt in to removing Play Store/GMS/GSF, `--pkg <name>` for custom packages (core keyboard/launcher/WebView/root packages are protected), `--system-disk` (`--root-purge`) to remove system APK dirs via root (deletes validated dirs on writable `/system`, or creates a reversible KernelSU whiteout module at `/data/adb/modules/mumu_vm_debloat` on read-only shared `system.vdi`), `--browser` to install Cromite as the default browser, `--keyboard` to install Plektra 26.12 with the settings in `debloat\plektra.zip`, set `show_ime_with_hard_keyboard=0`, and disable Sogou only after verifying Plektra active (`--keyboard-apk` for a local file), `--ksu-modules` to install the KernelSU module stack templated in [debloat/ksu_modules.json](debloat/ksu_modules.json) (Zygisk Next, LSPosed-Irena, Play Integrity Fix [INJECT], Tricky Store, `bindhosts`; override with `--ksu-template`, reinstall with `--force`), or `--hosts` to block 22 MuMu/NetEase telemetry & ad domains (auto-integrates a marked block inside `/data/adb/bindhosts/blacklist.txt` when `bindhosts` is installed, or falls back to a reversible `/data/adb/modules/mumu_vm_hosts` overlay).
 - **VM window:** removes Remote Control, Game Boost, Game Zone, Feedback, FAQ, and login/purchase pop-ups; replaces the nested Help Center submenu with a top-level **Problem diagnosis** item. Lightning Boost (fast start) stays enabled. Skips post-boot CEF warmup, removes `nx_device/15.0/shell/CefView` (~229 MB; keeps `QCefView.dll` for static import, so the Lua script editor / `BackWebQCefView` degrade cleanly), and hooks the built-in **Virtual Location** button ([src/open_location.s](src/open_location.s)) to launch the standalone `location.bat` window.
 - **Startup promo carousel removed (`startup-carousel`):** disables `StartupImageManager::fetchImageInfos_` (`v2/campaign/launcher/launching`) in Manager and VM, skips the VM startup image copy loop (`ShellWindow::updateStartupImage`), and forces `StartupBkWidget::updateCarouselBkImages` to use the clean default logo fallback.
 - **Manager promo/banners & TopNotice removed (`promo-banner`):** disables Manager `deviceBannerBtn` / `onBannerClicked`, `MembershipMarketingDialog`, and `MembershipMarketingEntryButton`; turns off `TopNotice` (`0x3a`) in both Manager and VM and skips `v2/top_notification` polling in VM.
@@ -174,6 +185,7 @@ install_mumu.bat             Silent installer wrapper for MuMuPlayer 6.8.24.0
 debloat/
   debloat.bat / debloat.py   Service delete, process kill, binary/RCC patcher, file mover, config lock
   kernelsu.bat / kernelsu.py Dynamic VDI sector patcher & APK updater for KernelSU 3.3.2 LKM
+  cleanup.bat / cleanup.py   Log, telemetry and ad-cache cleanup; keeps keymaps, gamepad profiles and scripts
   location.bat / location.py Standalone Virtual Location map window (zero CefViewWing footprint)
   vm_debloat.bat / vm_debloat.py Optional ADB helper for in-VM and full system VM debloating
   profiles/
@@ -188,9 +200,10 @@ src/
   open_location.s            x86-64 assembly source for hooking Virtual Location to location.bat
   build_sentry_stub.py       Pure-Python PE32+ builder for debloat/sentry_stub.dll
 tests/
-  tests.py                   Debloat scenario & crash-recovery test suite (14 tests)
+  tests.py                   Debloat scenario & crash-recovery test suite (17 tests)
   tests_ksu.py               KernelSU VDI patch & crash-recovery test suite (8 tests)
-  tests_vm.py                ADB VM debloat helper unit test suite (8 tests)
+  tests_vm.py                ADB VM debloat helper unit test suite (22 tests)
+  tests_cleanup.py           Cleanup unit test suite (4 tests)
 ```
 
 ## License

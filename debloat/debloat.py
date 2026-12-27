@@ -409,6 +409,40 @@ def step_config(root, bks, prof, mode, go, purge=False):
     return out
 
 
+def fix_vm_defaults(root, go):
+    """Drop invalid display defaults from the manager's own config.
+
+    A VM takes every setting it lacks from configs/main/customer_config.json, and only then MuMu's built-in
+    default. Settings Center in 6.8.9 could save unset values there (fps_limit_low -1, resolution 0:0:0). Every
+    new VM then inherited them: the guest filled RAM and swap and reset in a loop. Without the bad group the
+    built-in defaults apply.
+    """
+    rel = 'configs/main/customer_config.json'
+    p = os.path.join(root, *rel.split('/'))
+    if not os.path.isfile(p):
+        return []
+    try:
+        cfg = json.loads(read(p).decode('utf-8-sig'))
+        s = cfg.get('setting', {})
+        frame, res = s.get('frame_setting', {}), s.get('resolution', {})
+        bad = []
+        if any(float(frame.get(k, 1)) <= 0 for k in ('fps_limit_low', 'desired_framerate')):
+            bad.append('frame_setting')
+        if any(float(x) <= 0 for x in res.get('current', '1').split(':')):
+            bad.append('resolution')
+    except (ValueError, AttributeError) as e:
+        return ['WARNING  %s: cannot check the new-VM defaults (%s)' % (rel, e)]
+    if not bad:
+        return ['ok       %s: new-VM defaults are valid' % rel]
+    if go:
+        for k in bad:
+            del s[k]
+        write(p, json.dumps(cfg, indent=2, ensure_ascii=False).encode('utf-8'))
+    return ['edit     %s: drop invalid %s (new VMs inherit it and hang)' % (rel, ', '.join(bad))]
+
+def step_vm_defaults(root, bks, prof, mode, go, purge=False):
+    return [] if mode == 'restore' else fix_vm_defaults(root, go)
+
 def step_location(root, bks, prof, mode, go, purge=False):
     v, out = prof['vm_location'], []
     if mode == 'restore':
@@ -698,7 +732,7 @@ def step_backup(root, bks, prof, mode, go, purge=False):
     return []
 
 
-STEPS = (step_service, step_files, step_remove, step_config, step_location, step_deploy, step_backup)
+STEPS = (step_service, step_files, step_remove, step_config, step_vm_defaults, step_location, step_deploy, step_backup)
 
 
 def main():

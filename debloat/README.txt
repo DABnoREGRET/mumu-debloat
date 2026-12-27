@@ -19,12 +19,16 @@ Needs Python 3.8+ and MuMuPlayer closed (VM shut down + exited from tray).
   location.bat           open standalone Virtual Location map window (zero CefViewWing RAM)
   location.bat -v 0      pre-select VM index 0
 
+  cleanup.bat            delete logs, telemetry and ad caches (debloat.bat runs it at the end)
+  cleanup.bat status     only show what would be deleted
+
   vm_debloat.bat         remove MuMu bloat from running VMs via ADB (optional)
   vm_debloat.bat --system  complete system VM debloat (MuMu + AOSP/Google/telemetry)
   vm_debloat.bat --system --system-disk  also remove system APKs via root/KernelSU module
   vm_debloat.bat --no-gms  also remove Play Store, GMS, and GSF (opt-in)
   vm_debloat.bat status --system  show in-VM package states without changing anything
   vm_debloat.bat restore --system  re-enable / reinstall removed system packages
+  vm_debloat.bat fixboot  fix new VMs that hang on first boot (debloat.bat repairs their defaults too)
 
 Add  --root "D:\MuMuPlayer"  after any command if MuMu is not auto-detected.
 Run debloat.bat as Administrator to stop/kill remote processes and delete MuMuPlayerRemoteService.
