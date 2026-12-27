@@ -16,15 +16,17 @@ Optional replacements & root features (root flags require su granted to Shell in
                   deletes validated APK dirs permanently (requires confirmation or -y). On a
                   read-only shared system.vdi with KernelSU, creates a reversible whiteout
                   module at /data/adb/modules/mumu_vm_debloat. Alias: --root-purge.
-  --keyboard      Install Fcitx5-android 0.1.3 (x86_64), verify it active, set
-                  show_ime_with_hard_keyboard=0, then disable Sogou keyboard.
-                  Use --keyboard-apk PATH to supply a local APK.
+  --keyboard      Install the Plektra 26.12 physical-keyboard IME, load the settings backup
+                  debloat/plektra.zip (--keyboard-config PATH for another one; a Plektra that already
+                  has settings keeps them), then disable Sogou. --keyboard-apk PATH: local APK.
+  --browser       Install Cromite (Chromium with ad blocking, x86_64) and make it the default browser.
+                  --browser-apk PATH: local APK.
   --ksu-modules   Install/manage the KernelSU module stack from debloat/ksu_modules.json
                   (override with --ksu-template PATH; add --force to reinstall existing).
   --hosts         Block 22 MuMu/NetEase telemetry & ad domains. If bindhosts is installed,
                   manages a marked block inside /data/adb/bindhosts/blacklist.txt; otherwise
                   creates a reversible KernelSU overlay at /data/adb/modules/mumu_vm_hosts.
-  --all           Preset: --system --keyboard --ksu-modules --hosts (--no-gms stays opt-in).
+  --all           Preset: --system --keyboard --browser --ksu-modules --hosts (--no-gms stays opt-in).
   --base          Write/inspect/clear the provisioning payload inside base system.vdi (partition 8)
                   so newly created VMs default to the selected features (requires debloat\\kernelsu.bat
                   applied and MuMuPlayer closed; no ADB or running VM needed).
@@ -33,7 +35,8 @@ Optional replacements & root features (root flags require su granted to Shell in
                   repairs that file, so later VMs are fine, then repairs the VMs that already have the
                   bad values through MuMuManager and restarts those stuck in boot. Valid settings are kept.
 """
-import argparse, glob, hashlib, io, json, os, re, shutil, subprocess, sys, tarfile, tempfile, time, urllib.request
+import argparse, base64, glob, hashlib, io, json, os, re, shutil, subprocess, sys, tarfile, tempfile, time, urllib.request, zipfile
+from xml.sax.saxutils import escape, quoteattr
 
 from debloat import HERE, Stop, confirm_purge, find_root, fix_vm_defaults, running, writable
 from kernelsu import HELPERS, Patch, Vdi, find_base_partition, kind as ksu_kind
@@ -50,11 +53,21 @@ HOSTS_MARK_BEGIN = '# BEGIN mumu-debloat'
 HOSTS_MARK_END = '# END mumu-debloat'
 
 SOGOU_PKG = 'com.sohu.inputmethod.sogou.chuizi'
-FCITX5_PKG = 'org.fcitx.fcitx5.android'
-FCITX5_IME = 'org.fcitx.fcitx5.android/.input.FcitxInputMethodService'
-FCITX5_APK_NAME = 'org.fcitx.fcitx5.android-0.1.3-0-g048f581c-x86_64-release.apk'
-FCITX5_URL = 'https://github.com/fcitx5-android/fcitx5-android/releases/download/0.1.3/org.fcitx.fcitx5.android-0.1.3-0-g048f581c-x86_64-release.apk'
-FCITX5_SHA256 = 'aaeb569fc3e9e8ec532b0ea33be39ce77b143c8add824d172f17356ddc3b9ed2'
+KBD_PKG = 'rocks.pkb.plektra'
+KBD_IME = 'rocks.pkb.plektra/.inputmethod.PhysicalKeyboardInputMethodService'
+KBD_APK_NAME = 'Plektra-26.12-no-accessibility.apk'
+KBD_URL = 'https://github.com/pkb-rocks/plektra/releases/download/v26.12/Plektra-26.12-no-accessibility.apk'
+KBD_SHA256 = '3178f41a7b35ad4db7db2b52db810de3d4e56252c33dd6f7dbd96436eb19c0e2'
+KBD_CONFIG = os.path.join(HERE, 'plektra.zip')
+BROWSER_PKG = 'org.cromite.cromite'
+LAUNCHER_EDITS = os.path.join(HERE, 'launcher.json')
+# apps in the base payload are mounted over the folder of a removed app, so the first desktop already has them
+BASE_APPS = (('browser.apk', 'system/product/app/TrichromeChrome_overseas'),
+             ('plektra.apk', 'system/product/app/Camera2'))
+BROWSER_APK_NAME = 'Cromite-153.0.8010.37-x64.apk'
+BROWSER_URL = ('https://github.com/uazo/cromite/releases/download/'
+               'v153.0.8010.37-11507ac1061b5ea227806f5e84db5a57df6ccf6a/x64_ChromePublic.apk')
+BROWSER_SHA256 = 'f63e0c8e97a1796a82d1d2c18ae13115e5a88184e3911b43f903884fe358306a'
 
 DEFAULT_KSU_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ksu_modules.json')
 SAFE_ID_RE = re.compile(r'^[A-Za-z0-9._-]+$')
@@ -545,49 +558,157 @@ def restore_hosts(adb, dev, dry_run=False):
         print('ok       hosts blocklist: not installed')
 
 
+def render_kbd_config(path):
+    """Root shell lines that load a Plektra settings backup, unless Plektra already has settings."""
+    with zipfile.ZipFile(path) as z:
+        entries = json.loads(z.read('prefs/plektra_prefs.json').decode('utf-8'))['entries']
+        files = {'files/' + n: z.read('files/' + n) for n in ('ctrl_key_mappings.json', 'user_defaults.json')
+                 if 'files/' + n in z.namelist()}
+    # not part of a backup: without it the tutorial opens instead of the configured keyboard
+    entries.setdefault('tutorial_completed', {'type': 'boolean', 'value': True})
+    xml = ["<?xml version='1.0' encoding='utf-8' standalone='yes' ?>", '<map>']
+    for name, e in entries.items():
+        kind, val = e['type'], e['value']
+        if kind == 'string':
+            xml.append('<string name=%s>%s</string>' % (quoteattr(name), escape(val)))
+        elif kind in ('boolean', 'int', 'long', 'float'):
+            xml.append('<%s name=%s value="%s" />' % (kind, quoteattr(name), str(val).lower()))
+        else:
+            raise Stop('%s: setting %s has unknown type %s' % (path, name, kind))
+    files['shared_prefs/plektra_prefs.xml'] = '\n'.join(xml + ['</map>', '']).encode('utf-8')
+    out = ['D=/data/user/0/%s' % KBD_PKG,
+           'if [ -d "$D" ] && [ ! -f "$D/shared_prefs/plektra_prefs.xml" ]; then',
+           '  am force-stop %s' % KBD_PKG,
+           '  mkdir -p "$D/files" "$D/shared_prefs"']
+    for rel, data in files.items():
+        out.append('  echo %s | base64 -d > "$D/%s"' % (base64.b64encode(data).decode('ascii'), rel))
+    own = '"$D/files" "$D/shared_prefs" ' + ' '.join('"$D/%s"' % r for r in files)
+    return out + [
+        '  chown "$(/system/bin/stat -c %%u:%%g "$D")" %s' % own,
+        '  chmod 0771 "$D/files" "$D/shared_prefs"',
+        '  /system/bin/chcon "$(/system/bin/stat -c %%C "$D")" %s 2>/dev/null || true' % own,
+        'fi',
+        '[ -s "$D/shared_prefs/plektra_prefs.xml" ] && echo kbd-config-ok']
+
+
+def desktop_cleanup_sql():
+    """Dissolve the launcher's "Gadget" folder: its one real app takes its place, the placeholders go.
+
+    The launcher adds the placeholders again on every start, but only while that folder exists. A folder
+    holding more than one real app was arranged by the user and is left alone.
+    """
+    grey = "restored != 0 AND intent LIKE '%mumu_item_download_url%' AND container > 0"
+    folder = 'SELECT container FROM favorites WHERE %s' % grey
+    return [
+        "CREATE TEMP TABLE f AS SELECT _id, container, screen, cellX, cellY FROM favorites WHERE _id IN (%s) "
+        "AND (SELECT count(*) FROM favorites c WHERE c.container = favorites._id AND NOT "
+        "(c.restored != 0 AND c.intent LIKE '%%mumu_item_download_url%%')) < 2" % folder,
+        'DELETE FROM favorites WHERE %s AND container IN (SELECT _id FROM f)' % grey,
+        'UPDATE favorites SET (container, screen, cellX, cellY) = (SELECT f.container, f.screen, f.cellX, f.cellY '
+        'FROM f WHERE f._id = favorites.container) WHERE container IN (SELECT _id FROM f)',
+        'DELETE FROM favorites WHERE _id IN (SELECT _id FROM f)',
+        'SELECT count(*) FROM f']
+
+
+def render_desktop_cleanup(tries):
+    """Root shell lines that remove MuMu's grey Chrome/Amaze download icons, waiting for the launcher's first start."""
+    return [
+        'i=0',
+        'while [ "$i" -lt %d ]; do' % tries,
+        '  for DB in /data/data/app.lawnchair/databases/launcher*.db; do',
+        '    [ -f "$DB" ] || continue',
+        '    N="$(/system/bin/sqlite3 "$DB" "BEGIN; %s; COMMIT;" 2>/dev/null)"' % '; '.join(desktop_cleanup_sql()),
+        '    if [ "${N:-0}" -gt 0 ]; then',
+        '      am force-stop app.lawnchair',
+        '      am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null 2>&1',
+        '      echo desktop-icons-removed',
+        '      i=%d' % tries,
+        '    fi',
+        '  done',
+        '  i=$((i + 1))',
+        '  [ "$i" -lt %d ] && sleep 1' % tries,
+        'done']
+
+
+def run_as_root(mgr, idx, lines):
+    """Run shell lines as root through MuMu's own console; it needs no su grant."""
+    b64 = base64.b64encode('\n'.join(lines).encode('utf-8')).decode('ascii')
+    return run_tool(mgr, 'sh', '-v', str(idx), '-c', 'echo %s | base64 -d | sh' % b64)[1]
+
+
+def apply_browser(adb, dev, cache_dir, apk_path=None, dry_run=False):
+    if dry_run:
+        print('dry-run  browser: install %s and make it the default' % (apk_path or BROWSER_URL))
+        return
+    _, have = run_tool(adb, '-s', dev, 'shell', 'pm list packages %s' % BROWSER_PKG)
+    if 'package:' + BROWSER_PKG not in have.split():
+        apk = os.path.abspath(apk_path) if apk_path else download_cached(
+            BROWSER_URL, cache_dir, BROWSER_APK_NAME, expected_sha256=BROWSER_SHA256, timeout=900)
+        if not os.path.isfile(apk):
+            raise Stop('browser APK not found: %s' % apk)
+        _, out = run_tool(adb, '-s', dev, 'install', '-r', apk, timeout=600)
+        if 'Success' not in out:
+            raise Stop('browser install failed: %s' % out[:200])
+        print('install  %s' % os.path.basename(apk))
+    run_tool(adb, '-s', dev, 'shell', 'cmd role add-role-holder android.app.role.BROWSER %s' % BROWSER_PKG)
+    _, role = run_tool(adb, '-s', dev, 'shell', 'cmd role get-role-holders android.app.role.BROWSER')
+    print('browser  Cromite is the default browser' if BROWSER_PKG in role else
+          'WARNING  Cromite is installed, but could not be made the default browser')
+
+
+def restore_browser(adb, dev, dry_run=False):
+    if dry_run:
+        print('dry-run  browser: uninstall %s' % BROWSER_PKG)
+        return
+    _, out = run_tool(adb, '-s', dev, 'shell', 'pm uninstall %s' % BROWSER_PKG)
+    print('removed  Cromite' if 'Success' in out else 'ok       Cromite: not installed')
+
+
 def status_keyboard(adb, dev, all_pkgs, act_pkgs, dis_pkgs):
     _, cur = run_tool(adb, '-s', dev, 'shell', 'settings get secure default_input_method')
     _, soft_hw = run_tool(adb, '-s', dev, 'shell', 'settings get secure show_ime_with_hard_keyboard')
-    fx = classify(FCITX5_PKG, all_pkgs, act_pkgs, dis_pkgs)
+    fx = classify(KBD_PKG, all_pkgs, act_pkgs, dis_pkgs)
     sg = classify(SOGOU_PKG, all_pkgs, act_pkgs, dis_pkgs)
-    print('ime:     default=%s | Fcitx5=%s | Sogou=%s | show_soft_with_hw=%s' % (
+    print('ime:     default=%s | Plektra=%s | Sogou=%s | show_soft_with_hw=%s' % (
         cur or '(none)', fx, sg, soft_hw or '(default)'))
 
 
-def apply_keyboard(adb, dev, cache_dir, apk_path=None, dry_run=False):
+def apply_keyboard(adb, dev, cache_dir, apk_path=None, dry_run=False, mgr=None, idx=None, config=KBD_CONFIG):
     _, installed = run_tool(adb, '-s', dev, 'shell', 'ime list -a -s')
-    has_fx = FCITX5_IME in installed.split()
+    has_fx = KBD_IME in installed.split()
     if dry_run:
         if has_fx:
             print('dry-run  keyboard: enable/select %s, set show_ime_with_hard_keyboard=0, and disable %s' % (
-                FCITX5_IME, SOGOU_PKG))
+                KBD_IME, SOGOU_PKG))
         else:
-            src = apk_path or FCITX5_URL
-            print('dry-run  keyboard: install Fcitx5-android (%s), select %s, set show_ime_with_hard_keyboard=0, disable %s' % (
-                src, FCITX5_IME, SOGOU_PKG))
+            src = apk_path or KBD_URL
+            print('dry-run  keyboard: install Plektra (%s), select %s, set show_ime_with_hard_keyboard=0, disable %s' % (
+                src, KBD_IME, SOGOU_PKG))
         return
     if not has_fx:
         local_apk = os.path.abspath(apk_path) if apk_path else download_cached(
-            FCITX5_URL, cache_dir, FCITX5_APK_NAME, expected_sha256=FCITX5_SHA256)
+            KBD_URL, cache_dir, KBD_APK_NAME, expected_sha256=KBD_SHA256)
         if not os.path.isfile(local_apk):
-            raise Stop('Fcitx5-android APK not found: %s' % local_apk)
+            raise Stop('Plektra APK not found: %s' % local_apk)
         _, out = run_tool(adb, '-s', dev, 'install', '-r', local_apk, timeout=180)
         if 'Success' not in out:
-            raise Stop('Fcitx5-android install failed: %s' % out[:200])
-        print('install  Fcitx5-android (%s)' % os.path.basename(local_apk))
-    run_tool(adb, '-s', dev, 'shell', 'ime enable %s' % FCITX5_IME)
-    run_tool(adb, '-s', dev, 'shell', 'ime set %s' % FCITX5_IME)
+            raise Stop('Plektra install failed: %s' % out[:200])
+        print('install  Plektra (%s)' % os.path.basename(local_apk))
+    if 'kbd-config-ok' not in run_as_root(mgr, idx, render_kbd_config(config)):
+        print('WARNING  could not load the Plektra settings; import %s from its backup screen' % config)
+    run_tool(adb, '-s', dev, 'shell', 'ime enable %s' % KBD_IME)
+    run_tool(adb, '-s', dev, 'shell', 'ime set %s' % KBD_IME)
     _, selected = run_tool(adb, '-s', dev, 'shell', 'settings get secure default_input_method')
     _, enabled = run_tool(adb, '-s', dev, 'shell', 'ime list -s')
-    if selected.strip() != FCITX5_IME or FCITX5_IME not in enabled.split():
-        raise Stop('Fcitx5-android activation could not be verified; Sogou left enabled.')
+    if selected.strip() != KBD_IME or KBD_IME not in enabled.split():
+        raise Stop('Plektra activation could not be verified; Sogou left enabled.')
     run_tool(adb, '-s', dev, 'shell', 'settings put secure show_ime_with_hard_keyboard 0')
     run_tool(adb, '-s', dev, 'shell', 'am force-stop %s' % SOGOU_PKG)
     _, dout = run_tool(adb, '-s', dev, 'shell', 'pm disable-user --user 0 %s' % SOGOU_PKG)
     if 'disabled' in dout.lower() or 'new state' in dout.lower():
-        print('keyboard Fcitx5-android active (show_ime_with_hard_keyboard=0); disabled %s' % SOGOU_PKG)
+        print('keyboard Plektra active (show_ime_with_hard_keyboard=0); disabled %s' % SOGOU_PKG)
     else:
-        print('WARNING  Fcitx5-android active (show_ime_with_hard_keyboard=0), but disabling %s returned: %s' % (
+        print('WARNING  Plektra active (show_ime_with_hard_keyboard=0), but disabling %s returned: %s' % (
             SOGOU_PKG, dout[:120]))
 
 
@@ -734,7 +855,8 @@ def restore_ksu_modules(adb, dev, template, dry_run=False):
 
 
 def process_vm(adb, vm, mode, targets, system_disk=False, hosts=False,
-               keyboard=False, keyboard_apk=None,
+               keyboard=False, keyboard_apk=None, keyboard_config=KBD_CONFIG,
+               browser=False, browser_apk=None, mgr=None,
                ksu_modules=False, ksu_template=None, force=False, cache_dir=None,
                dry_run=False, yes=False):
     idx = vm.get('index', '?')
@@ -824,9 +946,18 @@ def process_vm(adb, vm, mode, targets, system_disk=False, hosts=False,
                 restore_system_disk(adb, dev, dry_run=dry_run)
         if keyboard:
             if mode == 'apply':
-                apply_keyboard(adb, dev, cache_dir, apk_path=keyboard_apk, dry_run=dry_run)
+                apply_keyboard(adb, dev, cache_dir, apk_path=keyboard_apk, dry_run=dry_run,
+                               mgr=mgr, idx=idx, config=keyboard_config)
             else:
                 restore_keyboard(adb, dev, dry_run=dry_run)
+        if browser:
+            if mode == 'apply':
+                apply_browser(adb, dev, cache_dir, apk_path=browser_apk, dry_run=dry_run)
+            else:
+                restore_browser(adb, dev, dry_run=dry_run)
+        if mode == 'apply' and not dry_run:
+            if 'desktop-icons-removed' in run_as_root(mgr, idx, render_desktop_cleanup(1)):
+                print('removed  grey Chrome/Amaze download icons from the desktop')
         if ksu_modules:
             if mode == 'apply':
                 apply_ksu_modules(adb, dev, ksu_template, cache_dir, force=force, dry_run=dry_run)
@@ -878,6 +1009,39 @@ def read_base_header(vdi):
     return off, sz, meta
 
 
+def render_launcher_patch(path=LAUNCHER_EDITS):
+    """Shell lines that mount a patched copy of MuMu's launcher: 5 dock places holding all apps, no Gadget folder.
+
+    The copy is made once per payload. A result with the wrong checksum (another MuMu version) is not used.
+    """
+    with open(path, encoding='utf-8') as f:
+        files = json.load(f)
+    out = ['L="$MB/launcher"',
+           'if [ "$(cat "$L/id" 2>/dev/null)" != "$ID" ]; then',
+           '  rm -rf "$L"',
+           '  mkdir -p "$L"']
+    names = []
+    for e in files:
+        name = os.path.basename(e['path'])
+        names.append((name, e['path']))
+        out.append('  cp "%s" "$L/%s"' % (e['path'], name))
+        for x in e['edits']:
+            octal = ''.join('\\%03o' % b for b in bytes.fromhex(x['new']))
+            out.append("  printf '%s' | dd of=\"$L/%s\" bs=1 seek=%d conv=notrunc 2>/dev/null" % (octal, name, x['offset']))
+    out += ['  if ' + ' && '.join('[ "$(sha256sum "$L/%s" | cut -c1-64)" = %s ]' % (n, e['sha256'])
+                                  for (n, _), e in zip(names, files)) + '; then',
+            '    chmod 0755 "$L"',
+            '    chmod 0644 "$L"/*',
+            '    chcon -R u:object_r:system_file:s0 "$L" 2>/dev/null || true',
+            '    echo "$ID" > "$L/id"',
+            '  else',
+            '    rm -rf "$L"',
+            '  fi',
+            'fi',
+            'if [ -f "$L/id" ]; then']
+    return out + ['  mount -o bind "$L/%s" "%s"' % n for n in names] + ['fi']
+
+
 def render_base_post_mount():
     return '\n'.join([
         '#!/system/bin/sh',
@@ -888,14 +1052,25 @@ def render_base_post_mount():
         'mkdir -p "$EMPTY"',
         'chmod 0755 "$EMPTY"',
         'chcon u:object_r:system_file:s0 "$EMPTY" 2>/dev/null || true',
+        # apps first: the masks below share one directory, so a mount on top of one would show up in all
+        'for a in %s; do' % ' '.join('%s:%s' % x for x in BASE_APPS),
+        '  f="${a%%:*}"',
+        '  d="${a#*:}"',
+        '  [ -f "$MB/apps/$f/$f" ] && [ -d "/$d" ] && grep -qxF "$d" "$MB/bloat_dirs.txt" || continue',
+        '  chcon -R u:object_r:system_file:s0 "$MB/apps/$f" 2>/dev/null || true',
+        '  chmod 0755 "$MB/apps/$f"',
+        '  chmod 0644 "$MB/apps/$f/$f"',
+        '  mount -o bind "$MB/apps/$f" "/$d" 2>/dev/null || true',
+        'done',
         'if [ -f "$MB/bloat_dirs.txt" ]; then',
         '  while IFS= read -r d || [ -n "$d" ]; do',
         '    [ -n "$d" ] || continue',
-        '    if [ -d "/$d" ]; then',
+        '    if [ -d "/$d" ] && ! grep -q " /$d " /proc/mounts; then',
         '      mount -o bind "$EMPTY" "/$d" 2>/dev/null || true',
         '    fi',
         '  done < "$MB/bloat_dirs.txt"',
         'fi',
+        '[ -f "$MB/launcher.sh" ] && . "$MB/launcher.sh"',
         'if [ -n "$ID" ] && [ "$(cat "$MB/.cache_cleared_id" 2>/dev/null)" != "$ID" ]; then',
         '  rm -rf /data/system/package_cache/* /data/dalvik-cache/*/*Lawnchair* 2>/dev/null || true',
         '  echo "$ID" > "$MB/.cache_cleared_id"',
@@ -931,22 +1106,31 @@ def render_base_boot_completed():
         '    pm uninstall --user 0 "$pkg" >/dev/null 2>&1 || pm disable-user --user 0 "$pkg" >/dev/null 2>&1 || true',
         '  done < "$MB/bloat_pkgs.txt"',
         'fi',
-        'if [ -f "$MB/fcitx5.apk" ]; then',
-        '  if pm install -r "$MB/fcitx5.apk"; then',
+        'if [ ! -f "$MB/launcher/id" ]; then',
+        *render_desktop_cleanup(30),
+        'fi',
+        'if [ -f "$MB/apps/plektra.apk/plektra.apk" ]; then',
+        '  if pm path %s >/dev/null 2>&1 || pm install -r "$MB/apps/plektra.apk/plektra.apk"; then' % KBD_PKG,
+        '    sh "$MB/kbd_config.sh"',
         '    j=0',
         '    while [ "$j" -lt 20 ]; do',
-        '      ime list -a -s 2>/dev/null | grep -qx "%s" && break' % FCITX5_IME,
+        '      ime list -a -s 2>/dev/null | grep -qx "%s" && break' % KBD_IME,
         '      sleep 1',
         '      j=$((j + 1))',
         '    done',
-        '    ime enable "%s" >/dev/null 2>&1 || true' % FCITX5_IME,
-        '    ime set "%s" >/dev/null 2>&1 || true' % FCITX5_IME,
+        '    ime enable "%s" >/dev/null 2>&1 || true' % KBD_IME,
+        '    ime set "%s" >/dev/null 2>&1 || true' % KBD_IME,
         '    CUR="$(settings get secure default_input_method 2>/dev/null || true)"',
-        '    if [ "$CUR" = "%s" ]; then' % FCITX5_IME,
+        '    if [ "$CUR" = "%s" ]; then' % KBD_IME,
         '      settings put secure show_ime_with_hard_keyboard 0 >/dev/null 2>&1 || true',
         '      am force-stop "%s" >/dev/null 2>&1 || true' % SOGOU_PKG,
         '      pm disable-user --user 0 "%s" >/dev/null 2>&1 || true' % SOGOU_PKG,
         '    fi',
+        '  fi',
+        'fi',
+        'if [ -f "$MB/apps/browser.apk/browser.apk" ]; then',
+        '  if pm path %s >/dev/null 2>&1 || pm install -r "$MB/apps/browser.apk/browser.apk"; then' % BROWSER_PKG,
+        '    cmd role add-role-holder android.app.role.BROWSER %s' % BROWSER_PKG,
         '  fi',
         'fi',
         'if [ -d "$MB/ksu" ] && [ -x /data/adb/ksud ]; then',
@@ -982,7 +1166,8 @@ def _tar_add_bytes(tf, name, data, mode=0o644):
     tf.addfile(ti, io.BytesIO(data))
 
 
-def build_base_tar(targets, cache_dir, keyboard=False, keyboard_apk=None,
+def build_base_tar(targets, cache_dir, keyboard=False, keyboard_apk=None, keyboard_config=KBD_CONFIG,
+                   browser=False, browser_apk=None,
                    hosts=False, ksu_modules=False, ksu_template=None):
     """Build deterministic USTAR tar + 4096B MUMUBASE1 header for system.vdi partition 8."""
     bloat_pkgs = [pkg for pkg, _, _, _ in targets]
@@ -1001,15 +1186,25 @@ def build_base_tar(targets, cache_dir, keyboard=False, keyboard_apk=None,
         _tar_add_bytes(tf, 'post_mount.sh', render_base_post_mount().encode('utf-8'), 0o755)
         _tar_add_bytes(tf, 'boot_completed.sh', render_base_boot_completed().encode('utf-8'), 0o755)
         _tar_add_bytes(tf, 'bloat_pkgs.txt', ('\n'.join(bloat_pkgs) + ('\n' if bloat_pkgs else '')).encode('utf-8'))
+        _tar_add_bytes(tf, 'launcher.sh', ('\n'.join(render_launcher_patch()) + '\n').encode('utf-8'))
         _tar_add_bytes(tf, 'bloat_dirs.txt', ('\n'.join(bloat_dirs) + ('\n' if bloat_dirs else '')).encode('utf-8'))
         if keyboard:
             local_apk = os.path.abspath(keyboard_apk) if keyboard_apk else download_cached(
-                FCITX5_URL, cache_dir, FCITX5_APK_NAME, expected_sha256=FCITX5_SHA256)
+                KBD_URL, cache_dir, KBD_APK_NAME, expected_sha256=KBD_SHA256)
             if not os.path.isfile(local_apk):
-                raise Stop('Fcitx5-android APK not found: %s' % local_apk)
+                raise Stop('Plektra APK not found: %s' % local_apk)
             with open(local_apk, 'rb') as f:
-                _tar_add_bytes(tf, 'fcitx5.apk', f.read())
-            features.append('keyboard:fcitx5')
+                _tar_add_bytes(tf, 'apps/plektra.apk/plektra.apk', f.read())
+            _tar_add_bytes(tf, 'kbd_config.sh', ('\n'.join(render_kbd_config(keyboard_config)) + '\n').encode('utf-8'))
+            features.append('keyboard:plektra')
+        if browser:
+            apk = os.path.abspath(browser_apk) if browser_apk else download_cached(
+                BROWSER_URL, cache_dir, BROWSER_APK_NAME, expected_sha256=BROWSER_SHA256, timeout=900)
+            if not os.path.isfile(apk):
+                raise Stop('browser APK not found: %s' % apk)
+            with open(apk, 'rb') as f:
+                _tar_add_bytes(tf, 'apps/browser.apk/browser.apk', f.read())
+            features.append('browser:cromite')
         if hosts:
             _tar_add_bytes(tf, 'hosts', render_hosts().encode('utf-8'))
             _tar_add_bytes(tf, 'hosts_domains.txt', ('\n'.join(HOSTS_BLOCKLIST) + '\n').encode('utf-8'))
@@ -1070,7 +1265,8 @@ def status_base(root):
                 ','.join(m.get('ksu_modules') or ()) or 'none'))
 
 
-def apply_base(root, targets, cache_dir, keyboard=False, keyboard_apk=None,
+def apply_base(root, targets, cache_dir, keyboard=False, keyboard_apk=None, keyboard_config=KBD_CONFIG,
+               browser=False, browser_apk=None,
                hosts=False, ksu_modules=False, ksu_template=None, dry_run=False):
     if not dry_run:
         busy = running(root, HELPERS)
@@ -1082,7 +1278,9 @@ def apply_base(root, targets, cache_dir, keyboard=False, keyboard_apk=None,
     patches = load_ksu_patches()
     feats = ['debloat']
     if keyboard:
-        feats.append('keyboard:fcitx5')
+        feats.append('keyboard:plektra')
+    if browser:
+        feats.append('browser:cromite')
     if hosts:
         feats.append('hosts')
     if ksu_modules:
@@ -1117,7 +1315,8 @@ def apply_base(root, targets, cache_dir, keyboard=False, keyboard_apk=None,
         ready.append((cur, name, p8_off, p8_sz))
     tar_bytes, hdr_bytes, manifest = build_base_tar(
         targets, cache_dir,
-        keyboard=keyboard, keyboard_apk=keyboard_apk,
+        keyboard=keyboard, keyboard_apk=keyboard_apk, keyboard_config=keyboard_config,
+        browser=browser, browser_apk=browser_apk,
         hosts=hosts, ksu_modules=ksu_modules, ksu_template=ksu_template,
     )
     need = BASE_HDR_SIZE + len(tar_bytes)
@@ -1271,14 +1470,17 @@ def main():
     ap.add_argument('--hosts', action='store_true',
                     help='install/remove telemetry & ad hosts blocklist (auto-integrates with bindhosts)')
     ap.add_argument('--keyboard', action='store_true',
-                    help='replace Sogou keyboard with Fcitx5-android 0.1.3 (x86_64) and set show_ime_with_hard_keyboard=0')
-    ap.add_argument('--keyboard-apk', help='local Fcitx5-android APK path (default: download 0.1.3 x86_64)')
+                    help='replace Sogou keyboard with Plektra 26.12, set up from debloat/plektra.zip')
+    ap.add_argument('--keyboard-apk', help='local Plektra APK path (default: download 26.12)')
+    ap.add_argument('--keyboard-config', default=KBD_CONFIG, help='Plektra settings backup zip (default: debloat/plektra.zip)')
+    ap.add_argument('--browser', action='store_true', help='install Cromite (x86_64) as the default browser')
+    ap.add_argument('--browser-apk', help='local browser APK path (default: download Cromite)')
     ap.add_argument('--ksu-modules', action='store_true',
                     help='install/manage KernelSU module stack from template')
     ap.add_argument('--ksu-template', default=DEFAULT_KSU_TEMPLATE,
                     help='KernelSU module template JSON (default: debloat/ksu_modules.json)')
     ap.add_argument('--all', action='store_true',
-                    help='preset: enable --system --keyboard --ksu-modules --hosts (--no-gms stays opt-in)')
+                    help='preset: enable --system --keyboard --browser --ksu-modules --hosts (--no-gms stays opt-in)')
     ap.add_argument('--base', action='store_true',
                     help='patch/inspect/clear the base system.vdi provisioning payload (no running VM needed)')
     ap.add_argument('--force', action='store_true', help='reinstall already-installed KernelSU modules')
@@ -1298,6 +1500,7 @@ def main():
     if a.all:
         a.system = True
         a.keyboard = True
+        a.browser = True
         a.ksu_modules = True
         a.hosts = True
 
@@ -1316,7 +1519,8 @@ def main():
         elif a.mode == 'apply':
             apply_base(
                 root, targets, cache_dir,
-                keyboard=a.keyboard, keyboard_apk=a.keyboard_apk,
+                keyboard=a.keyboard, keyboard_apk=a.keyboard_apk, keyboard_config=a.keyboard_config,
+                browser=a.browser, browser_apk=a.browser_apk,
                 hosts=a.hosts, ksu_modules=a.ksu_modules, ksu_template=ksu_tpl,
                 dry_run=a.dry_run,
             )
@@ -1335,7 +1539,8 @@ def main():
         process_vm(
             adb, vm, a.mode, targets,
             system_disk=a.system_disk, hosts=a.hosts,
-            keyboard=a.keyboard, keyboard_apk=a.keyboard_apk,
+            keyboard=a.keyboard, keyboard_apk=a.keyboard_apk, keyboard_config=a.keyboard_config,
+            browser=a.browser, browser_apk=a.browser_apk, mgr=find_manager(root),
             ksu_modules=a.ksu_modules, ksu_template=ksu_tpl,
             force=a.force, cache_dir=a.cache_dir,
             dry_run=a.dry_run, yes=a.yes,

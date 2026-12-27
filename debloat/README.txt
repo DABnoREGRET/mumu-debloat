@@ -19,6 +19,9 @@ Needs Python 3.8+ and MuMuPlayer closed (VM shut down + exited from tray).
   location.bat           open standalone Virtual Location map window (zero CefViewWing RAM)
   location.bat -v 0      pre-select VM index 0
 
+  cleanup.bat            delete logs, telemetry and ad caches (debloat.bat runs it at the end)
+  cleanup.bat status     only show what would be deleted
+
   vm_debloat.bat         remove MuMu bloat from running VMs via ADB (optional)
   vm_debloat.bat --system  complete system VM debloat (MuMu + AOSP/Google/telemetry)
   vm_debloat.bat --system --system-disk  also remove system APKs via root/KernelSU module

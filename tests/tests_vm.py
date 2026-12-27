@@ -1,5 +1,6 @@
 """Automated unit tests for debloat/vm_debloat.py (uses fake ADB/MuMuManager/HTTP, never touches live VMs)."""
-import hashlib, io, json, os, shutil, struct, sys, tarfile, tempfile, unittest
+import base64, hashlib, io, json, os, re, shutil, sqlite3, struct, subprocess, sys, tarfile, tempfile, unittest, zipfile
+import xml.etree.ElementTree as ET
 from contextlib import redirect_stdout
 from unittest import mock
 
@@ -199,13 +200,19 @@ class VmDebloatTests(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _run(self, argv):
+        self.root_sh = []
         def fake_run_tool(exe, *args, timeout=90):
+            if exe.endswith('MuMuManager.exe') and args[0] == 'sh':
+                self.root_sh.append(base64.b64decode(args[4].split()[1]).decode())
+                return 0, 'kbd-config-ok desktop-icons-removed 2'
+            if 'get-role-holders' in args[-1]:
+                return 0, vm_debloat.BROWSER_PKG
             if exe.endswith('MuMuManager.exe'):
                 return 0, json.dumps({v.info['index']: v.info for v in self.vms})
             if args[:1] == ('connect',):
                 return 0, 'connected to %s' % args[1]
             if args[:1] == ('install',):
-                self.vms[0].ime_installed.append(vm_debloat.FCITX5_IME)
+                self.vms[0].ime_installed.append(vm_debloat.KBD_IME)
                 return 0, 'Success'
             if args[:1] == ('push',):
                 return 0, '1 file pushed'
@@ -215,7 +222,7 @@ class VmDebloatTests(unittest.TestCase):
                     if '%s:%s' % (v.info['adb_host_ip'], v.info['adb_port']) == dev:
                         return v.shell(args[3])
             if args[:1] == ('-s',) and len(args) >= 3 and args[2] == 'install':
-                self.vms[0].ime_installed.append(vm_debloat.FCITX5_IME)
+                self.vms[0].ime_installed.append(vm_debloat.KBD_IME)
                 return 0, 'Success'
             if args[:1] == ('-s',) and len(args) >= 3 and args[2] == 'push':
                 return 0, '1 file pushed'
@@ -340,24 +347,29 @@ class VmDebloatTests(unittest.TestCase):
         self.assertNotIn(vm_debloat.HOSTS_MARK_BEGIN, self.vms[0].bindhosts_blacklist)
 
     def test_keyboard_replace_and_restore(self):
-        fake_apk = os.path.join(self.tmp, 'fcitx5.apk')
+        fake_apk = os.path.join(self.tmp, 'plektra.apk')
         with open(fake_apk, 'wb') as f:
-            f.write(b'fake-fcitx5')
+            f.write(b'fake-plektra')
         # Failure to activate leaves Sogou enabled
         self.vms[0].fail_ime_set = True
         with self.assertRaises(vm_debloat.Stop):
             self._run(['apply', '--keyboard', '--keyboard-apk', fake_apk])
         self.assertFalse(self.vms[0].pkgs[vm_debloat.SOGOU_PKG][2])
         self.assertIsNone(self.vms[0].show_ime_with_hard_keyboard)
-        # Success enables Fcitx5-android, sets show_ime_with_hard_keyboard=0, and disables Sogou
+        # Success enables Plektra, sets show_ime_with_hard_keyboard=0, and disables Sogou
         self.vms[0].fail_ime_set = False
         out = self._run(['apply', '--keyboard', '--keyboard-apk', fake_apk])
-        self.assertIn('Fcitx5-android active', out)
-        self.assertEqual(self.vms[0].ime_default, vm_debloat.FCITX5_IME)
+        self.assertIn('Plektra active', out)
+        self.assertNotIn('WARNING', out)
+        self.assertIn('plektra_prefs.xml', self.root_sh[0])
+        self.assertIn('grey Chrome/Amaze', out)
+        out = self._run(['apply', '--browser', '--browser-apk', fake_apk])
+        self.assertIn('Cromite is the default browser', out)
+        self.assertEqual(self.vms[0].ime_default, vm_debloat.KBD_IME)
         self.assertEqual(self.vms[0].show_ime_with_hard_keyboard, '0')
         self.assertTrue(self.vms[0].pkgs[vm_debloat.SOGOU_PKG][2])
         sout = self._run(['status', '--keyboard'])
-        self.assertIn('Fcitx5=', sout)
+        self.assertIn('Plektra=', sout)
         self.assertIn('show_soft_with_hw=0', sout)
         # Restore switches back to Sogou and deletes show_ime_with_hard_keyboard
         rout = self._run(['restore', '--keyboard'])
@@ -443,9 +455,9 @@ class VmDebloatTests(unittest.TestCase):
 
     def test_base_image_apply_status_restore(self):
         vdi_path = self._make_fake_base_vdi()
-        fake_kb = os.path.join(self.tmp, 'fcitx5.apk')
+        fake_kb = os.path.join(self.tmp, 'plektra.apk')
         with open(fake_kb, 'wb') as f:
-            f.write(b'fake-fcitx5-apk')
+            f.write(b'fake-plektra-apk')
 
         class FakePatch:
             def __init__(self, base_hook):
@@ -467,13 +479,13 @@ class VmDebloatTests(unittest.TestCase):
             sout = self._run(['status', '--base'])
             self.assertIn('NOT READY', sout)
             with self.assertRaises(vm_debloat.Stop):
-                self._run(['apply', '--base', '--all', '--keyboard-apk', fake_kb])
+                self._run(['apply', '--base', '--all', '--keyboard-apk', fake_kb, '--browser-apk', fake_kb])
 
         with mock.patch.object(vm_debloat, 'running', return_value=['MuMuNxMain.exe']), \
              mock.patch.object(vm_debloat, 'load_ksu_patches', return_value=[FakePatch(True)]), \
              mock.patch.object(vm_debloat, 'ksu_kind', return_value=(FakePatch(True), 'patched')):
             with self.assertRaises(vm_debloat.Stop):
-                self._run(['apply', '--base', '--all', '--keyboard-apk', fake_kb])
+                self._run(['apply', '--base', '--all', '--keyboard-apk', fake_kb, '--browser-apk', fake_kb])
 
         with mock.patch.object(vm_debloat, 'running', return_value=[]), \
              mock.patch.object(vm_debloat, 'load_ksu_patches', return_value=[FakePatch(True)]), \
@@ -482,9 +494,9 @@ class VmDebloatTests(unittest.TestCase):
             dout = self._run(['apply', '--base', '--all', '--dry-run'])
             self.assertIn('dry-run  base', dout)
             self.assertIn('hook=ready', dout)
-            out = self._run(['apply', '--base', '--all', '--keyboard-apk', fake_kb])
+            out = self._run(['apply', '--base', '--all', '--keyboard-apk', fake_kb, '--browser-apk', fake_kb])
             self.assertIn('patched  Fake-15.0-base', out)
-            self.assertIn('keyboard:fcitx5', out)
+            self.assertIn('keyboard:plektra', out)
             self.assertNotIn('launcher:', out)
             self.assertIn('ksu-modules', out)
             sout = self._run(['status', '--base'])
@@ -499,7 +511,7 @@ class VmDebloatTests(unittest.TestCase):
                 with tarfile.open(fileobj=io.BytesIO(tar_data), mode='r:') as tf:
                     names = tf.getnames()
                     for req in ('post_mount.sh', 'boot_completed.sh', 'manifest.json', 'bloat_dirs.txt',
-                                'bloat_pkgs.txt', 'fcitx5.apk', 'hosts', 'hosts_domains.txt'):
+                                'bloat_pkgs.txt', 'apps/plektra.apk/plektra.apk', 'hosts', 'hosts_domains.txt', 'kbd_config.sh', 'launcher.sh', 'apps/browser.apk/browser.apk'):
                         self.assertIn(req, names)
                     self.assertNotIn('lawnchair16.apk', names)
                     pm_sh = tf.extractfile('post_mount.sh').read()
@@ -522,6 +534,58 @@ class VmDebloatTests(unittest.TestCase):
             self._run(['apply', '--base', '-v', '0'])
         with self.assertRaises(vm_debloat.Stop):
             self._run(['apply', '--base', '--system-disk'])
+
+
+class TestProvisionScripts(unittest.TestCase):
+    def test_plektra_config(self):
+        sh = '\n'.join(vm_debloat.render_kbd_config(vm_debloat.KBD_CONFIG))
+        xml = next(base64.b64decode(l.split()[1]).decode() for l in sh.split('\n') if 'plektra_prefs.xml"' in l and 'echo ' in l and 'base64' in l)
+        got = {e.get('name'): e.get('value') or e.text or '' for e in ET.fromstring(xml)}
+        with zipfile.ZipFile(vm_debloat.KBD_CONFIG) as z:
+            want = json.loads(z.read('prefs/plektra_prefs.json'))['entries']
+        for k, e in want.items():
+            self.assertEqual(got[k], str(e['value']).lower() if e['type'] == 'boolean' else e['value'])
+        self.assertEqual(got['tutorial_completed'], 'true')
+
+    def test_base_boot_script(self):
+        sh = vm_debloat.render_base_post_mount()
+        # mounting an app after the masks would show it in every masked folder
+        self.assertLess(sh.index('"$MB/apps/$f" "/$d"'), sh.index('"$EMPTY" "/$d"'))
+        masked = {rel for _, rel, _, _ in vm_debloat.build_targets(include_system=True)}
+        for _, slot in vm_debloat.BASE_APPS:
+            self.assertIn(slot, masked)
+
+    @unittest.skipUnless(shutil.which('sh') and os.name == 'posix', 'needs a POSIX shell')
+    def test_launcher_patch(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        src, spec = os.path.join(tmp, 'app.apk'), os.path.join(tmp, 'e.json')
+        with open(src, 'wb') as f:
+            f.write(b'0123456789')
+        for sha, used in ((hashlib.sha256(b'01\x05\xff456789').hexdigest(), True), ('0' * 64, False)):
+            with open(spec, 'w') as f:
+                json.dump([{'path': src, 'sha256': sha, 'edits': [{'offset': 2, 'new': '05ff'}]}], f)
+            sh = 'mount() { echo "mount $*"; }; MB=%s; ID=%s; %s' % (tmp, sha[:4], '\n'.join(vm_debloat.render_launcher_patch(spec)))
+            out = subprocess.run(['sh', '-c', sh], capture_output=True, text=True).stdout
+            self.assertEqual('mount -o bind' in out, used)
+        with open(src, 'rb') as f:
+            self.assertEqual(f.read(), b'0123456789')
+
+    def test_desktop_cleanup(self):
+        def clean(extra=()):
+            db = sqlite3.connect(':memory:')
+            self.addCleanup(db.close)
+            db.execute('CREATE TABLE favorites (_id, title, container, screen, cellX, cellY, intent, restored)')
+            url = '#Intent;package=x;S.mumu_item_download_url=https;end'
+            db.executemany('INSERT INTO favorites VALUES (?,?,?,?,?,?,?,?)', [
+                (1, 'Gadget', -100, 0, 2, 0, None, 0), (2, 'Play', 1, 0, 0, 0, '#Intent;end', 0), (3, 'Settings', -101, 0, 0, 0, '#Intent;end', 0),
+                (4, 'Chrome', 1, 0, 1, 0, url, 7), (5, 'Amaze', 1, 0, 0, 1, url, 7), *extra])
+            for q in vm_debloat.desktop_cleanup_sql():
+                last = db.execute(q).fetchall()
+            return last[0][0], db.execute('SELECT title, container, cellX FROM favorites ORDER BY _id').fetchall()
+        self.assertEqual(clean(), (1, [('Play', -100, 2), ('Settings', -101, 0)]))
+        n, rows = clean([(6, 'Game', 1, 0, 1, 1, '#Intent;end', 0)])
+        self.assertEqual((n, len(rows)), (0, 6))
 
 
 class TestFixboot(unittest.TestCase):
