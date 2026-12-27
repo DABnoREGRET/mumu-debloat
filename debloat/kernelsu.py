@@ -120,16 +120,19 @@ def file_sum(path, copy_to=None):
 
 
 def kind(path, patches):
-    """(patch, 'stock' or 'patched') judged by the places the patch touches, or (None, None)."""
+    """(patch, 'stock' | 'outdated' | 'patched') judged by the places the patch touches, or (None, None)."""
     with Vdi(path) as v:
         for p in patches:
             if v.size == p.info['disk']:
                 h = hashlib.sha256()
                 for at, n in p.info['ranges']:
                     h.update(v.read(at, n))
+                dig = h.hexdigest()
                 for state in ('stock', 'patched'):
-                    if h.hexdigest() == p.info[state]:
+                    if dig == p.info[state]:
                         return p, state
+                if dig in p.info.get('prev_patched', ()):
+                    return p, 'outdated'
     return None, None
 
 
@@ -195,9 +198,14 @@ def image_job(root, mode, untested, purge=False, yes=False):
             continue
         done += 1
         info = patch.info
-        label = 'KernelSU %s, loadable module' % info['kernelsu'] if state == 'patched' else 'stock, KernelSU 3.2.5 built in'
+        if state == 'patched':
+            label = 'KernelSU %s, loadable module' % info['kernelsu']
+        elif state == 'outdated':
+            label = 'KernelSU %s (older patch without UID 1000 APK installer fix; run apply to update)' % info['kernelsu']
+        else:
+            label = 'stock, KernelSU 3.2.5 built in'
         if mode == 'status':
-            print('%s  %s (MuMu %s): %s' % (state.ljust(7), name, info['name'], label))
+            print('%s  %s (MuMu %s): %s' % (state.ljust(8), name, info['name'], label))
             print('         stock copy: %s' % ('present (%d MB, run purge to delete permanently)' % (os.path.getsize(bak) >> 20) if os.path.exists(bak) else 'none'))
             if state == 'stock' and not info['tested']:
                 print('         the %s patch was only started in QEMU, never in MuMu; apply needs --untested' % info['name'])
@@ -215,30 +223,54 @@ def image_job(root, mode, untested, purge=False, yes=False):
         if mode == 'apply':
             if not info['tested'] and not untested:
                 raise Stop('the %s patch was started in QEMU but never in MuMu. Add --untested to use it anyway.' % info['name'])
-            if os.path.exists(bak) and not kind(bak, patches)[0]:
+            if state == 'stock' and os.path.exists(bak) and not kind(bak, patches)[0]:
                 raise Stop('%s is not a known image. Move it away first. Nothing was changed.' % bak)
             need = os.path.getsize(cur) + (64 << 20)
             if shutil.disk_usage(folder).free < need:
                 raise Stop('%d MB of free space is needed on this drive. Nothing was changed.' % (need >> 20))
+            if state == 'stock':
+                expected_in = info['stock_file']
+            else:
+                with Vdi(cur) as v:
+                    rh = hashlib.sha256()
+                    for at, n in info['ranges']:
+                        rh.update(v.read(at, n))
+                    cur_range_hash = rh.hexdigest()
+                expected_in = (info.get('prev_patched_file') or {}).get(cur_range_hash)
             try:
-                if file_sum(cur, new) != info['stock_file']:
-                    raise Stop('%s has other changes, so it is not the stock image. Nothing was changed.' % cur)
+                cur_sum = file_sum(cur, new)
+                if expected_in and cur_sum != expected_in:
+                    raise Stop('%s has other changes, so it is not the expected %s image. Nothing was changed.' % (cur, state))
                 with Vdi(new, 'r+b') as v:
                     k = 0
                     for at, n in info['ranges']:
                         v.write(at, patch.data[k:k + n])
                         k += n
                     v.finish()
-                if file_sum(new) != info['patched_file']:
+                if info.get('patched_file'):
+                    if file_sum(new) != info['patched_file']:
+                        raise Stop('the new image did not come out as expected. Nothing was changed.')
+                elif kind(new, [patch])[1] != 'patched':
                     raise Stop('the new image did not come out as expected. Nothing was changed.')
-                swap(new, cur, bak)
-                if purge and os.path.exists(cur) and os.path.exists(bak):
-                    remove_file(bak)
-                    print('delete   %s (permanent)' % os.path.relpath(bak, root))
+                if state == 'stock':
+                    swap(new, cur, bak)
+                    if purge and os.path.exists(cur) and os.path.exists(bak):
+                        remove_file(bak)
+                        print('delete   %s (permanent)' % os.path.relpath(bak, root))
+                else:
+                    writable(cur)
+                    try:
+                        os.replace(new, cur)
+                    except OSError as e:
+                        raise Stop('cannot replace %s: %s. Is a VM still running?' % (cur, e.strerror))
+                    if purge and os.path.exists(bak):
+                        remove_file(bak)
+                        print('delete   %s (permanent)' % os.path.relpath(bak, root))
             finally:
                 if os.path.exists(new) and os.path.exists(cur):
                     os.remove(new)
-            print('patched  %s: KernelSU %s' % (name, info['kernelsu']))
+            verb = 'updated ' if state == 'outdated' else 'patched '
+            print('%s %s: KernelSU %s' % (verb, name, info['kernelsu']))
         else:
             if not os.path.exists(bak) or file_sum(bak) != info['stock_file']:
                 raise Stop('there is no intact stock copy (%s). Reinstall MuMu to get the stock image back. Nothing was changed.' % bak)

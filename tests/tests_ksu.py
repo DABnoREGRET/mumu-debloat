@@ -74,8 +74,34 @@ def purge_backup():
     rc,o=run('apply',r2,'--purge'); ok(rc==1 and rd(p2)==IMG['A'][0] and not os.path.exists(p2+K.BACKUP),'must refuse without --yes: '+o)
     rc,o=run('apply',r2,'--purge','--yes'); ok(rc==0 and rd(p2)==IMG['A'][1] and not os.path.exists(p2+K.BACKUP),o)
     rc,o=run('status',r2); ok(rc==0 and 'patched' in o and 'none' in o,o)
+def upgrade_outdated():
+    # Build a fake v2 patch that supersedes IMG['A'][1] (simulating old 3.3.2 -> UID 1000 fix)
+    R=[[512*3,1024],[2*MB-512,2048],[3*MB+4096,512]]
+    def apply_r(img, payload):
+        p=os.path.join(W,'up_t.vdi'); open(p,'wb').write(img); x=K.Vdi(p,'r+b'); k=0
+        for at,c in R: x.write(at,payload[k:k+c]); k+=c
+        x.finish(); x.f.close(); q=open(p,'rb').read(); os.remove(p); return q
+    def rhash(img):
+        p=os.path.join(W,'up_r.vdi'); open(p,'wb').write(img); x=K.Vdi(p,'r+b'); d=b''.join(x.read(*r) for r in R); x.f.close(); os.remove(p); return H(d)
+    new2=rnd.randbytes(sum(r[1] for r in R)); img2=apply_r(IMG['A'][0],new2)
+    old_r=rhash(IMG['A'][1]); old_f=H(blank(IMG['A'][1]))
+    info=dict(name='A',kernelsu='3.3.2',tested=True,disk=6*MB,ranges=R,
+              stock=rhash(IMG['A'][0]),patched=H(new2),stock_file=H(blank(IMG['A'][0])),
+              patched_file=None,prev_patched=[old_r],prev_patched_file={old_r:old_f})
+    orig_xz=rd(os.path.join(mk,'kernelsu','A.xz'))
+    open(os.path.join(mk,'kernelsu','A.xz'),'wb').write(lzma.compress(json.dumps(info).encode()+b'\n'+new2))
+    try:
+        r,p=tree('upg',IMG['A'][1]); open(p+K.BACKUP,'wb').write(IMG['A'][0])
+        rc,o=run('status',r); ok(rc==0 and 'outdated' in o,o)
+        rc,o=run('apply',r); ok(rc==0 and rd(p)==img2 and rd(p+K.BACKUP)==IMG['A'][0],o)
+        rc,o=run('status',r); ok(rc==0 and 'patched' in o and 'outdated' not in o,o)
+        # Also works when stock backup was purged
+        r2,p2=tree('upg2',IMG['A'][1])
+        rc,o=run('apply',r2); ok(rc==0 and rd(p2)==img2 and not os.path.exists(p2+K.BACKUP),o)
+    finally:
+        open(os.path.join(mk,'kernelsu','A.xz'),'wb').write(orig_xz)
 bad=0
-for f in cycle,untested,refuse,reinstall,update,wrong_backup,overlay,crash,purge_backup:
+for f in cycle,untested,refuse,reinstall,update,wrong_backup,overlay,crash,purge_backup,upgrade_outdated:
     t=time.time()
     try: m=f() or ''; s='pass'
     except Exception as e: s='FAIL'; m='%s: %s'%(type(e).__name__,str(e)[:500]); bad+=1
