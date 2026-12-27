@@ -677,7 +677,7 @@ def sign_platform_apk(unsigned_apk, signed_apk, cache_dir):
 def restart_and_verify_launcher(adb, dev, timeout_ready=90, timeout_home=30):
     _, prev = run_tool(adb, '-s', dev, 'shell', 'pidof system_server')
     prev_pid = prev.strip()
-    run_tool(adb, '-s', dev, 'shell', 'su -c "rm -rf /data/system/package_cache/*; setprop ctl.restart zygote"')
+    run_tool(adb, '-s', dev, 'shell', 'su -c "rm -rf /data/system/package_cache/* /data/dalvik-cache/*/*Lawnchair*; setprop ctl.restart zygote"')
     deadline = time.time() + timeout_ready
     ready = False
     while time.time() < deadline:
@@ -754,20 +754,32 @@ def apply_launcher(adb, dev, cache_dir, apk_path=None, dry_run=False):
             'author=Lawnchair\n'
             'description=Platform-signed Lawnchair bind-mounted over factory launcher\n'
         )
-        hook = "#!/system/bin/sh\n[ -f %s ] && mount -o bind %s %s\n" % (
-            sh_quote(mod_apk), sh_quote(mod_apk), sh_quote(target))
+        target_oat = target.rsplit('/', 1)[0] + '/oat'
+        empty_dir = '%s/empty' % KSU_LAUNCHER_MODULE
+        hook = (
+            "#!/system/bin/sh\n"
+            "[ -f %s ] && mount -o bind %s %s\n"
+            "[ -d %s ] && [ -d %s ] && mount -o bind %s %s\n"
+        ) % (
+            sh_quote(mod_apk), sh_quote(mod_apk), sh_quote(target),
+            sh_quote(target_oat), sh_quote(empty_dir), sh_quote(empty_dir), sh_quote(target_oat),
+        )
         mod_dir = mod_apk.rsplit('/', 1)[0]
         script = [
             'set -e',
-            'mkdir -p %s /data/adb/post-fs-data.d' % sh_quote(mod_dir),
+            'mkdir -p %s %s /data/adb/post-fs-data.d' % (sh_quote(mod_dir), sh_quote(empty_dir)),
+            'chmod 0755 %s' % sh_quote(empty_dir),
+            'chcon u:object_r:system_file:s0 %s 2>/dev/null || true' % sh_quote(empty_dir),
             'touch %s/skip_mount' % KSU_LAUNCHER_MODULE,
             "printf '%%s' %s > %s/module.prop" % (sh_quote(prop), KSU_LAUNCHER_MODULE),
             'cp %s %s.new' % (sh_quote(staging), sh_quote(mod_apk)),
             'chmod 0644 %s.new' % sh_quote(mod_apk),
             'chcon u:object_r:system_file:s0 %s.new 2>/dev/null || true' % sh_quote(mod_apk),
             'umount %s 2>/dev/null || true' % sh_quote(target),
+            'umount %s 2>/dev/null || true' % sh_quote(target_oat),
             'mv -f %s.new %s' % (sh_quote(mod_apk), sh_quote(mod_apk)),
             'mount -o bind %s %s' % (sh_quote(mod_apk), sh_quote(target)),
+            '[ -d %s ] && mount -o bind %s %s || true' % (sh_quote(target_oat), sh_quote(empty_dir), sh_quote(target_oat)),
             "printf '%%s' %s > %s" % (sh_quote(hook), KSU_LAUNCHER_HOOK),
             'chmod 0755 %s' % KSU_LAUNCHER_HOOK,
         ]
@@ -795,8 +807,10 @@ def restore_launcher(adb, dev, dry_run=False):
             KSU_LAUNCHER_MODULE, KSU_LAUNCHER_HOOK))
         return
     target = detect_launcher_apk(adb, dev)
+    target_oat = target.rsplit('/', 1)[0] + '/oat'
     script = [
         'umount %s 2>/dev/null || true' % sh_quote(target),
+        'umount %s 2>/dev/null || true' % sh_quote(target_oat),
         'rm -f %s' % KSU_LAUNCHER_HOOK,
         'rm -rf %s' % KSU_LAUNCHER_MODULE,
     ]
@@ -1089,10 +1103,11 @@ def render_base_post_mount():
         'MB=/data/adb/mumu_base',
         '[ -d "$MB" ] || exit 0',
         'ID="$(cat "$MB/.id" 2>/dev/null || true)"',
+        'EMPTY="$MB/empty"',
+        'mkdir -p "$EMPTY"',
+        'chmod 0755 "$EMPTY"',
+        'chcon u:object_r:system_file:s0 "$EMPTY" 2>/dev/null || true',
         'if [ -f "$MB/bloat_dirs.txt" ]; then',
-        '  EMPTY="$MB/empty"',
-        '  mkdir -p "$EMPTY"',
-        '  chmod 0755 "$EMPTY"',
         '  while IFS= read -r d || [ -n "$d" ]; do',
         '    [ -n "$d" ] || continue',
         '    if [ -d "/$d" ]; then',
@@ -1101,16 +1116,21 @@ def render_base_post_mount():
         '  done < "$MB/bloat_dirs.txt"',
         'fi',
         'if [ -f "$MB/Lawnchair.apk" ]; then',
+        '  if [ -n "$ID" ] && [ "$(cat "$MB/.lc_cache_id" 2>/dev/null)" != "$ID" ]; then',
+        '    touch "$MB/Lawnchair.apk" 2>/dev/null || true',
+        '    rm -rf /data/system/package_cache/* /data/dalvik-cache/*/*Lawnchair* 2>/dev/null || true',
+        '    echo "$ID" > "$MB/.lc_cache_id"',
+        '  fi',
         '  for apk in /system/priv-app/Lawnchair*/*.apk; do',
         '    [ -f "$apk" ] || continue',
         '    chcon u:object_r:system_file:s0 "$MB/Lawnchair.apk" 2>/dev/null || true',
         '    chmod 0644 "$MB/Lawnchair.apk"',
         '    mount -o bind "$MB/Lawnchair.apk" "$apk" 2>/dev/null || true',
+        '    LDIR="$(dirname "$apk")"',
+        '    if [ -d "$LDIR/oat" ]; then',
+        '      mount -o bind "$EMPTY" "$LDIR/oat" 2>/dev/null || true',
+        '    fi',
         '  done',
-        '  if [ -n "$ID" ] && [ "$(cat "$MB/.lc_cache_id" 2>/dev/null)" != "$ID" ]; then',
-        '    rm -rf /data/system/package_cache/*Lawnchair* 2>/dev/null || true',
-        '    echo "$ID" > "$MB/.lc_cache_id"',
-        '  fi',
         'fi',
         'if [ -f "$MB/hosts" ] && [ ! -d /data/adb/modules/bindhosts ]; then',
         '  chcon u:object_r:system_file:s0 "$MB/hosts" 2>/dev/null || true',
@@ -1195,7 +1215,7 @@ def _tar_add_bytes(tf, name, data, mode=0o644):
     ti.mode = mode
     ti.uid = 0
     ti.gid = 0
-    ti.mtime = 0
+    ti.mtime = 1798329600  # 2026-12-27 00:00:00 UTC (newer than stock build mtime)
     tf.addfile(ti, io.BytesIO(data))
 
 

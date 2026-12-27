@@ -559,8 +559,12 @@ class VmDebloatTests(unittest.TestCase):
                     for req in ('post_mount.sh', 'boot_completed.sh', 'manifest.json', 'bloat_dirs.txt',
                                 'bloat_pkgs.txt', 'fcitx5.apk', 'Lawnchair.apk', 'hosts', 'hosts_domains.txt'):
                         self.assertIn(req, names)
-                    self.assertNotIn(b'\r', tf.extractfile('post_mount.sh').read())
+                    pm_sh = tf.extractfile('post_mount.sh').read()
+                    self.assertNotIn(b'\r', pm_sh)
+                    self.assertIn(b'rm -rf /data/system/package_cache/*', pm_sh)
+                    self.assertIn(b'$LDIR/oat', pm_sh)
                     self.assertNotIn(b'\r', tf.extractfile('boot_completed.sh').read())
+                    self.assertGreaterEqual(tf.getmember('Lawnchair.apk').mtime, 1798329600)
                     self.assertEqual(tf.extractfile('Lawnchair.apk').read(), signed_bytes)
                     self.assertTrue(any(n.startswith('ksu/') and n.endswith('.zip') for n in names))
             # Restore clears header cleanly
