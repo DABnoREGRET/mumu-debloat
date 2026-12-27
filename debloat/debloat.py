@@ -446,8 +446,30 @@ def fix_vm_defaults(root, go):
         write(p, json.dumps(cfg, indent=2, ensure_ascii=False).encode('utf-8'))
     return ['edit     %s: drop invalid %s (new VMs inherit it and hang)' % (rel, ', '.join(bad))]
 
+# toolbar buttons of a new VM: mini mode, volume, recents, home, back
+TOOLBAR = {'shown_item': 'kMuMuRemote', 'topmost_items': 'kUnknown,kMiniMode,kVolume,kMultiTask,kHome,kBack'}
+
+
+def add_toolbar(root, go):
+    """Add the toolbar template to the settings new VMs inherit, unless a toolbar is already set there."""
+    rel = 'configs/main/customer_config.json'
+    p = os.path.join(root, *rel.split('/'))
+    if not os.path.isfile(p):
+        return []
+    try:
+        cfg = json.loads(read(p).decode('utf-8-sig'))
+        if cfg.setdefault('setting', {}).get('toolbar'):
+            return ['ok       %s: toolbar buttons for new VMs are set' % rel]
+        cfg['setting']['toolbar'] = TOOLBAR
+    except (ValueError, AttributeError) as e:
+        return ['WARNING  %s: cannot add the toolbar buttons (%s)' % (rel, e)]
+    if go:
+        write(p, json.dumps(cfg, indent=2, ensure_ascii=False).encode('utf-8'))
+    return ['edit     %s: add toolbar buttons for new VMs' % rel]
+
+
 def step_vm_defaults(root, bks, prof, mode, go, purge=False):
-    return [] if mode == 'restore' else fix_vm_defaults(root, go)
+    return [] if mode == 'restore' else fix_vm_defaults(root, go) + add_toolbar(root, go)
 
 def step_location(root, bks, prof, mode, go, purge=False):
     v, out = prof['vm_location'], []

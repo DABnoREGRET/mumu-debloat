@@ -151,13 +151,18 @@ def purge_mode():
 @test
 def vm_defaults():
     r=tree('vmdef'); rel='configs/main/customer_config.json'
-    good={'customer':{'a':'\u00e9'},'setting':{'render':{'mode':'x'},'frame_setting':{'fps_limit_low':'15','desired_framerate':'60'},'resolution':{'current':'1600.0:900.0:240.0'}}}
+    good={'customer':{'a':'\u00e9'},'setting':{'render':{'mode':'x'},'toolbar':{'topmost_items':'kHome'},'frame_setting':{'fps_limit_low':'15','desired_framerate':'60'},'resolution':{'current':'1600.0:900.0:240.0'}}}
     bad=json.loads(json.dumps(good)); bad['setting'].update(frame_setting={'fps_limit_low':'-1','desired_framerate':'0'},resolution={'current':'0.000000:0.000000:0.000000'})
     q=put(r,rel,json.dumps(bad).encode()); b=open(q,'rb').read()
     rc,o=run('status',r); ok('drop invalid frame_setting, resolution' in o and open(q,'rb').read()==b,o)
-    rc,o=run('apply',r); ok(rc==0,o); c=json.load(open(q,encoding='utf-8')); ok(c=={'customer':good['customer'],'setting':{'render':{'mode':'x'}}},c)
+    rc,o=run('apply',r); ok(rc==0,o); c=json.load(open(q,encoding='utf-8')); ok(c=={'customer':good['customer'],'setting':{'render':{'mode':'x'},'toolbar':{'topmost_items':'kHome'}}},ascii(c))
     b=open(q,'rb').read(); ok(run('apply',r)[0]==0 and run('restore',r)[0]==0 and open(q,'rb').read()==b)
-    for t in (json.dumps(good).encode(),b'{"setting":{}}',b'{broken'): put(r,rel,t); run('apply',r); ok(open(q,'rb').read()==t,t)
+    for t in (json.dumps(good).encode(),b'{"setting":{"toolbar":{"topmost_items":"kHome"}}}',b'{broken'): put(r,rel,t); run('apply',r); ok(open(q,'rb').read()==t,t)
+@test
+def toolbar_template():
+    r=tree('bar'); rel='configs/main/customer_config.json'; q=put(r,rel,b'{"setting":{"render":1}}'); b=open(q,'rb').read(); rc,o=run('status',r); ok('add toolbar buttons' in o and open(q,'rb').read()==b,o)
+    rc,o=run('apply',r); ok(rc==0,o); ok(json.load(open(q))=={'setting':{'render':1,'toolbar':D.TOOLBAR}}); b=open(q,'rb').read(); run('apply',r); ok(open(q,'rb').read()==b)
+    b=b'{"setting":{"toolbar":{"topmost_items":"kBack"}}}'; put(r,rel,b); run('apply',r); ok(open(q,'rb').read()==b,'own toolbar kept')
 @test
 def apply_purge():
     r=tree('apply_p'); a=snap(r,True); bk=os.path.join(r,'debloat_backup')

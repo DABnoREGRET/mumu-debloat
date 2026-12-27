@@ -38,7 +38,7 @@ Optional replacements & root features (root flags require su granted to Shell in
 import argparse, base64, glob, hashlib, io, json, os, re, shutil, subprocess, sys, tarfile, tempfile, time, urllib.request, zipfile
 from xml.sax.saxutils import escape, quoteattr
 
-from debloat import HERE, Stop, confirm_purge, find_root, fix_vm_defaults, running, writable
+from debloat import HERE, Stop, add_toolbar, confirm_purge, find_root, fix_vm_defaults, running, writable
 from kernelsu import HELPERS, Patch, Vdi, find_base_partition, kind as ksu_kind
 
 BASE_MAGIC = 'MUMUBASE1'
@@ -1340,6 +1340,7 @@ def apply_base(root, targets, cache_dir, keyboard=False, keyboard_apk=None, keyb
                 raise Stop('verification failed reading back base payload from %s' % name)
         print('patched  %s: id=%s (%.1f MB) features=%s' % (
             name, meta['id'], len(tar_bytes) / (1024 * 1024), ','.join(manifest['features'])))
+    print('\n'.join(add_toolbar(root, True)))
     print('note:    new VMs apply this on first boot; KernelSU modules activate on second boot.')
 
 

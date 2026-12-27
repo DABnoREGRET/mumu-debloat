@@ -142,6 +142,7 @@ Add `--root "D:\MuMuPlayer"` after any command if MuMuPlayer is not auto-detecte
 - **Crash reporter wiped & stubbed (`crash-reporter`):** wipes the 1,762-byte Sentry init function body (`c3` + `0xcc` fill) in both Manager and VM, replaces both `sentry.dll` files with a zero-dependency ~7.5 KB 169-export stub DLL (`debloat/sentry_stub.dll`, built by [src/build_sentry_stub.py](src/build_sentry_stub.py)), and removes `nx_main/crashpad_handler.exe`, `nx_device/15.0/shell/crashpad_handler.exe`, and `nx_device/15.0/shell/MuMuNxCrashReporter.exe` (~27 MB).
 - **VIP Theme toggle:** adds a **VIP Theme** switch in **Settings → General → Theme setting** (implemented via [src/vip_toggle.s](src/vip_toggle.s)); persists across Light/Dark switches and VM windows without overwriting `nxmain.is_member_theme`.
 - **Standalone Virtual Location window (`debloat\location.bat`):** deployed automatically into `nx_device\15.0\shell\` and launched by MuMu's built-in Virtual Location button (or directly via `debloat\location.bat`). Uses a separate chromeless Edge/Chrome map picker calling `MuMuManager.exe control tool location` (OpenFreeMap / Esri Satellite toggle, search, paste `lat, lon`, saved favorites, optional save-as-default). Closing the window frees 100% of its RAM with **zero** `CefViewWing.exe` processes spawned inside `MuMuNxDevice.exe`.
+- **New-VM toolbar:** `debloat.bat` and `vm_debloat.bat --base` add a default set of toolbar buttons (mini mode, volume, recents, home, back) to the settings that new VMs inherit. A toolbar already set there is kept.
 - **Remote service cleanup:** stops/kills lingering remote & healthd processes (including orphan `MuMuPlayerRemoteHealthd.exe` instances) and deletes `MuMuPlayerRemoteService`.
 - **KernelSU 3.3.2 LKM:** replaces MuMu's built-in 3.2.5 (`32525`) with a custom-built `kernelsu.ko` LKM matching MuMu's kernel struct layout.
 
@@ -200,7 +201,7 @@ src/
   open_location.s            x86-64 assembly source for hooking Virtual Location to location.bat
   build_sentry_stub.py       Pure-Python PE32+ builder for debloat/sentry_stub.dll
 tests/
-  tests.py                   Debloat scenario & crash-recovery test suite (18 tests)
+  tests.py                   Debloat scenario & crash-recovery test suite (19 tests)
   tests_ksu.py               KernelSU VDI patch & crash-recovery test suite (8 tests)
   tests_vm.py                ADB VM debloat helper unit test suite (22 tests)
   tests_cleanup.py           Cleanup unit test suite (4 tests)
