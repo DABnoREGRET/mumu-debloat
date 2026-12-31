@@ -188,10 +188,11 @@ debloat\debloat.bat restore
 ```text
 install_mumu.bat             Silent installer wrapper for MuMuPlayer 6.8.24.0
 debloat/
-  debloat.bat / debloat.py   Service delete, process kill, binary/RCC patcher, file mover, config lock
+  debloat.bat / debloat.py   Service delete, process kill, binary/RCC patcher, file mover, config cleanup
   kernelsu.bat / kernelsu.py Dynamic VDI sector patcher & APK updater for KernelSU 3.3.2 LKM
   cleanup.bat / cleanup.py   Log, telemetry and ad-cache cleanup; keeps keymaps, gamepad profiles and scripts
   location.bat / location.py Standalone Virtual Location map window (zero CefViewWing footprint)
+  mumu_ime_bridge.apk        LSPosed host-IME bridge for Plektra (forwards IME events to nemuinit)
   vm_debloat.bat / vm_debloat.py Optional ADB helper for in-VM and full system VM debloating
   profiles/
     6.8.9.0.json             Exact byte-patch profile for 6.8.9.0
@@ -204,10 +205,11 @@ src/
   vip_toggle.s               x86-64 assembly source for the Settings "VIP Theme" toggle cave
   open_location.s            x86-64 assembly source for hooking Virtual Location to location.bat
   build_sentry_stub.py       Pure-Python PE32+ builder for debloat/sentry_stub.dll
+  mumu_ime_bridge/           Java source & builder for debloat/mumu_ime_bridge.apk
 tests/
-  tests.py                   Debloat scenario & crash-recovery test suite (19 tests)
+  tests.py                   Debloat scenario & crash-recovery test suite (21 tests)
   tests_ksu.py               KernelSU VDI patch & crash-recovery test suite (8 tests)
-  tests_vm.py                ADB VM debloat helper unit test suite (22 tests)
+  tests_vm.py                ADB VM debloat helper unit test suite (24 tests)
   tests_cleanup.py           Cleanup unit test suite (4 tests)
 ```
 
