@@ -28,6 +28,7 @@ class FakeVm:
         self.ksu_hosts_mod = False
         self.has_bindhosts = False
         self.bindhosts_blacklist = '# user header\nexample.com\n'
+        self.sys_hosts = '127.0.0.1       localhost\n::1             ip6-localhost\n'
         self.installed_ksu_mods = {}
         self.hosts_cmd = ''
         self.sys_server_pid = 100
@@ -136,6 +137,13 @@ class FakeVm:
                 return 0, 'KSUD' if self.has_ksu else 'NOKSUD'
             if 'cat ' + vm_debloat.BINDHOSTS_BLACKLIST in cmd:
                 return 0, self.bindhosts_blacklist
+            if 'cat /system/etc/hosts' in cmd:
+                return 0, self.sys_hosts
+            if '> /system/etc/hosts' in cmd and 'printf ' in cmd:
+                unq = cmd[len("su -c '"):-1].replace("'\"'\"'", "'") if cmd.startswith("su -c '") else cmd
+                inner = unq.split("printf '%s' '", 1)[1].rsplit("' >", 1)[0].replace("'\"'\"'", "'")
+                self.sys_hosts = inner
+                return 0, ''
             if vm_debloat.BINDHOSTS_BLACKLIST in cmd and 'printf ' in cmd:
                 # Unquote the outer su -c '...' shell quoting before parsing printf '%s' '...'
                 unq = cmd[len("su -c '"):-1].replace("'\"'\"'", "'") if cmd.startswith("su -c '") else cmd
@@ -345,6 +353,31 @@ class VmDebloatTests(unittest.TestCase):
         self.assertIn('removed  mumu-debloat block', rout)
         self.assertIn('example.com', self.vms[0].bindhosts_blacklist)
         self.assertNotIn(vm_debloat.HOSTS_MARK_BEGIN, self.vms[0].bindhosts_blacklist)
+
+    def test_hosts_writable_system_fallback(self):
+        self.vms[0].root = True
+        self.vms[0].has_ksu = False
+        self.vms[0].writable_sys = False
+        with self.assertRaises(vm_debloat.Stop) as ctx:
+            self._run(['apply', '--hosts'])
+        self.assertIn('writable', str(ctx.exception))
+        self.vms[0].writable_sys = True
+        dout = self._run(['apply', '--hosts', '--dry-run'])
+        self.assertIn('writable system disk', dout)
+        self.assertNotIn(vm_debloat.HOSTS_MARK_BEGIN, self.vms[0].sys_hosts)
+        out = self._run(['apply', '--hosts'])
+        self.assertIn('updated /system/etc/hosts', out)
+        self.assertIn('127.0.0.1       localhost', self.vms[0].sys_hosts)
+        self.assertIn('0.0.0.0 api.mumuglobal.com', self.vms[0].sys_hosts)
+        sout = self._run(['status', '--hosts'])
+        self.assertIn('/system/etc/hosts: active', sout)
+        first = self.vms[0].sys_hosts
+        self._run(['apply', '--hosts'])
+        self.assertEqual(self.vms[0].sys_hosts, first)
+        rout = self._run(['restore', '--hosts'])
+        self.assertIn('removed  mumu-debloat block from /system/etc/hosts', rout)
+        self.assertIn('127.0.0.1       localhost', self.vms[0].sys_hosts)
+        self.assertNotIn(vm_debloat.HOSTS_MARK_BEGIN, self.vms[0].sys_hosts)
 
     def test_keyboard_replace_and_restore(self):
         fake_apk = os.path.join(self.tmp, 'plektra.apk')
