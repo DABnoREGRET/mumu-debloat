@@ -28,6 +28,7 @@ class FakeVm:
         self.ksu_hosts_mod = False
         self.has_bindhosts = False
         self.bindhosts_blacklist = '# user header\nexample.com\n'
+        self.sys_hosts = '127.0.0.1       localhost\n::1             ip6-localhost\n'
         self.installed_ksu_mods = {}
         self.hosts_cmd = ''
         self.sys_server_pid = 100
@@ -136,6 +137,13 @@ class FakeVm:
                 return 0, 'KSUD' if self.has_ksu else 'NOKSUD'
             if 'cat ' + vm_debloat.BINDHOSTS_BLACKLIST in cmd:
                 return 0, self.bindhosts_blacklist
+            if 'cat /system/etc/hosts' in cmd:
+                return 0, self.sys_hosts
+            if '> /system/etc/hosts' in cmd and 'printf ' in cmd:
+                unq = cmd[len("su -c '"):-1].replace("'\"'\"'", "'") if cmd.startswith("su -c '") else cmd
+                inner = unq.split("printf '%s' '", 1)[1].rsplit("' >", 1)[0].replace("'\"'\"'", "'")
+                self.sys_hosts = inner
+                return 0, ''
             if vm_debloat.BINDHOSTS_BLACKLIST in cmd and 'printf ' in cmd:
                 # Unquote the outer su -c '...' shell quoting before parsing printf '%s' '...'
                 unq = cmd[len("su -c '"):-1].replace("'\"'\"'", "'") if cmd.startswith("su -c '") else cmd
@@ -346,6 +354,31 @@ class VmDebloatTests(unittest.TestCase):
         self.assertIn('example.com', self.vms[0].bindhosts_blacklist)
         self.assertNotIn(vm_debloat.HOSTS_MARK_BEGIN, self.vms[0].bindhosts_blacklist)
 
+    def test_hosts_writable_system_fallback(self):
+        self.vms[0].root = True
+        self.vms[0].has_ksu = False
+        self.vms[0].writable_sys = False
+        with self.assertRaises(vm_debloat.Stop) as ctx:
+            self._run(['apply', '--hosts'])
+        self.assertIn('writable', str(ctx.exception))
+        self.vms[0].writable_sys = True
+        dout = self._run(['apply', '--hosts', '--dry-run'])
+        self.assertIn('writable system disk', dout)
+        self.assertNotIn(vm_debloat.HOSTS_MARK_BEGIN, self.vms[0].sys_hosts)
+        out = self._run(['apply', '--hosts'])
+        self.assertIn('updated /system/etc/hosts', out)
+        self.assertIn('127.0.0.1       localhost', self.vms[0].sys_hosts)
+        self.assertIn('0.0.0.0 api.mumuglobal.com', self.vms[0].sys_hosts)
+        sout = self._run(['status', '--hosts'])
+        self.assertIn('/system/etc/hosts: active', sout)
+        first = self.vms[0].sys_hosts
+        self._run(['apply', '--hosts'])
+        self.assertEqual(self.vms[0].sys_hosts, first)
+        rout = self._run(['restore', '--hosts'])
+        self.assertIn('removed  mumu-debloat block from /system/etc/hosts', rout)
+        self.assertIn('127.0.0.1       localhost', self.vms[0].sys_hosts)
+        self.assertNotIn(vm_debloat.HOSTS_MARK_BEGIN, self.vms[0].sys_hosts)
+
     def test_keyboard_replace_and_restore(self):
         fake_apk = os.path.join(self.tmp, 'plektra.apk')
         with open(fake_apk, 'wb') as f:
@@ -534,6 +567,68 @@ class VmDebloatTests(unittest.TestCase):
             self._run(['apply', '--base', '-v', '0'])
         with self.assertRaises(vm_debloat.Stop):
             self._run(['apply', '--base', '--system-disk'])
+
+    def test_android12_coexistence(self):
+        # find_adb falls back to nx_device/12.0/shell/adb.exe when nx_main and 15.0 have none
+        adb_tmp = tempfile.mkdtemp(prefix='mumu-adb12-')
+        self.addCleanup(shutil.rmtree, adb_tmp, True)
+        adb12 = os.path.join(adb_tmp, 'nx_device', '12.0', 'shell', 'adb.exe')
+        os.makedirs(os.path.dirname(adb12), exist_ok=True)
+        with open(adb12, 'wb') as f:
+            f.write(b'fake-adb')
+        self.assertEqual(vm_debloat.find_adb(adb_tmp), adb12)
+
+        # Create unsupported Android 12 base image only
+        base12_dir = os.path.join(self.tmp, 'nx_device', '12.0', 'vms', 'Fake-12.0-base')
+        os.makedirs(base12_dir, exist_ok=True)
+        vdi12 = os.path.join(base12_dir, 'system.vdi')
+        hdr = bytearray(1 << 20)
+        hdr[0x40:0x44] = b'\x7f\x10\xda\xbe'
+        struct.pack_into('<II', hdr, 0x154, 512, 1024)
+        struct.pack_into('<QI', hdr, 0x170, 1 << 20, 1 << 20)
+        struct.pack_into('<II', hdr, 0x180, 1, 0)
+        with open(vdi12, 'wb') as f:
+            f.write(hdr)
+
+        class FakePatch:
+            def __init__(self):
+                self.info = {'kernelsu': '3.3.2', 'base_hook': True, 'ranges': [(0, 512)]}
+
+        fake_kb = os.path.join(self.tmp, 'plektra.apk')
+        with open(fake_kb, 'wb') as f:
+            f.write(b'fake-plektra-apk')
+
+        def fake_kind(path, patches):
+            if '12.0' in path:
+                return None, None
+            return patches[0], 'patched'
+
+        # Only Android 12 present: status reports unsupported, dry-run skips, apply raises Stop
+        with mock.patch.object(vm_debloat, 'running', return_value=[]), \
+             mock.patch.object(vm_debloat, 'load_ksu_patches', return_value=[FakePatch()]), \
+             mock.patch.object(vm_debloat, 'ksu_kind', side_effect=fake_kind):
+            sout = self._run(['status', '--base'])
+            self.assertIn('unsupported', sout)
+            self.assertNotIn('kernelsu.bat', sout)
+            dout = self._run(['apply', '--base', '--dry-run'])
+            self.assertIn('skipped (unsupported base image)', dout)
+            with self.assertRaises(vm_debloat.Stop):
+                self._run(['apply', '--base'])
+
+        # Android 12 + Android 15 both present: Android 12 skipped, Android 15 patched
+        vdi15 = self._make_fake_base_vdi()
+        with mock.patch.object(vm_debloat, 'running', return_value=[]), \
+             mock.patch.object(vm_debloat, 'load_ksu_patches', return_value=[FakePatch()]), \
+             mock.patch.object(vm_debloat, 'ksu_kind', side_effect=fake_kind):
+            dout = self._run(['apply', '--base', '--dry-run'])
+            self.assertIn('Fake-12.0-base: skipped', dout)
+            self.assertIn('Fake-15.0-base: hook=ready', dout)
+            out = self._run(['apply', '--base'])
+            self.assertIn('skipped  Fake-12.0-base', out)
+            self.assertIn('patched  Fake-15.0-base', out)
+            with vm_debloat.Vdi(vdi15) as v:
+                _, _, meta = vm_debloat.read_base_header(v)
+                self.assertIsNotNone(meta)
 
 
 class TestProvisionScripts(unittest.TestCase):

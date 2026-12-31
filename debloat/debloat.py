@@ -228,11 +228,15 @@ def load_profile(root, mode):
     have = [json.loads(read(p).decode('utf-8')) for p in sorted(glob.glob(os.path.join(HERE, 'profiles', '*.json')))]
     for prof in have:
         files = [File(root, [], f) for f in prof['files']]
-        programs = [f for f in files if f.spec['pe']]
+        programs = [f for f in files if f.spec['pe'] and not f.spec.get('optional')]
         known = [f for f in programs if f.data is not None and not f.bad]
         # restore also works when a program is missing, but never when one is from another version
         if known and all(f in known or (mode == 'restore' and f.data is None) for f in programs):
             for f in files:
+                if f.spec.get('optional'):
+                    if f.data is not None and f.bad:
+                        raise Stop('%s is not the stock file. Nothing was changed.' % f.path)
+                    continue
                 if mode != 'restore' and (f.data is None or f.bad):
                     raise Stop('%s is %s. Nothing was changed.' % (f.path, 'missing' if f.data is None else 'not the stock file'))
             return prof
@@ -274,6 +278,9 @@ def step_files(root, bks, prof, mode, go, purge=False):
     out = []
     for spec in prof['files']:
         f = File(root, bks, spec)
+        if spec.get('optional') and f.data is None:
+            out.append('ok       %s: not installed (optional)' % spec['path'])
+            continue
         if mode == 'restore':
             d = f.stock()
             if d and f.data == d and not f.old:
@@ -386,6 +393,11 @@ def step_config(root, bks, prof, mode, go, purge=False):
         new = (text[:m.start()] + block + text[m.end():]).encode('utf-8')
         json.loads(new.decode('utf-8-sig'))
         if new == cur:
+            if mode != 'restore' and not os.stat(p).st_mode & stat.S_IWRITE:
+                if go:
+                    writable(p)
+                out.append('edit     %s: clear read-only flag (allows installing additional Android engines)' % rel)
+                continue
             out.append('ok       %s: %s' % (rel, 'nothing to put back' if mode == 'restore' else 'helper programs already switched off'))
             continue
         if go and mode == 'restore':
@@ -394,7 +406,7 @@ def step_config(root, bks, prof, mode, go, purge=False):
             if not purge:
                 kept[rel] = old
                 write(state, json.dumps(kept, indent=1).encode('utf-8'), False)
-            write(p, new, True)     # read-only, so MuMu cannot switch them back on
+            write(p, new, False)    # keep writable so MuMu can register additional engines (e.g. Android 12)
         out.append('restore  %s' % rel if mode == 'restore' else 'edit     %s: switch off updater, telemetry and remote helpers' % rel)
     if go and mode == 'restore' and os.path.isfile(state):
         os.remove(state)
@@ -691,6 +703,9 @@ def step_deploy(root, bks, prof, mode, go, purge=False):
         dst = os.path.join(root, *it['dst'].split('/'))
         if it.get('backup'):
             bk_paths = [os.path.join(b, *it['dst'].split('/')) for b in bks]
+            if it.get('optional') and not os.path.isfile(dst) and not (mode == 'restore' and any(os.path.isfile(b) for b in bk_paths)):
+                out.append('ok       %s: not installed (optional)' % it['dst'])
+                continue
             if mode == 'restore':
                 bk = next((b for b in bk_paths if os.path.isfile(b)), None)
                 if bk:
@@ -717,6 +732,9 @@ def step_deploy(root, bks, prof, mode, go, purge=False):
                     write(bk_paths[0], read(dst), False)
                 write(dst, want, False)
             out.append('replace  %s (stub)' % it['dst'])
+            continue
+        if it.get('optional') and not os.path.isdir(os.path.dirname(dst)):
+            out.append('ok       %s: not installed (optional)' % it['dst'])
             continue
         if mode == 'restore':
             if os.path.isfile(dst):

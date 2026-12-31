@@ -13,8 +13,18 @@ for ver,seed in(('6.8.9.0',1),('6.8.24.0',2)):
     for i,f in enumerate(p['files']):
         d=pe(seed*10+i,5000+seed*8+i*4) if f['pe'] else bytes([seed])*3000
         S[f['path']]=d; f.update(size=len(d),stock_sha256=H(d),edits=[dict(feature='x',note='n',offset=o,old=d[o:o+4].hex(),new=bytes(b^255 for b in d[o:o+4]).hex()) for o in(400,1000,2000)])
+    if ver=='6.8.24.0':
+        d12=pe(seed*10+99,5100+seed*8)
+        p['files'].append(dict(path='nx_device/12.0/shell/MuMuNxDevice.exe',optional=True,size=len(d12),stock_sha256=H(d12),pe=True,edits=[dict(feature='x',note='n',offset=o,old=d12[o:o+4].hex(),new=bytes(b^255 for b in d12[o:o+4]).hex()) for o in(400,1000,2000)]))
+        for g in p['remove']:
+            if g['feature']=='device-browser': g['paths'].append('nx_device/12.0/shell/CefView')
+            if g['feature']=='crash-reporter': g['paths'] += ['nx_device/12.0/shell/crashpad_handler.exe','nx_device/12.0/shell/MuMuNxCrashReporter.exe']
+        p['deploy'] += [dict(src='location.bat',dst='nx_device/12.0/shell/location.bat',optional=True),dict(src='location.py',dst='nx_device/12.0/shell/location.py',optional=True),dict(src='sentry_stub.dll',dst='nx_device/12.0/shell/sentry.dll',backup=True,optional=True)]
+        OPT12=d12
     for g in p['remove']:
-        for r in g['paths']: S[r+'/a/b.pak' if r.endswith('CefView') else r]=b'removable %d '%seed+r.encode()
+        for r in g['paths']:
+            if ver=='6.8.24.0' and '/12.0/' in r: continue
+            S[r+'/a/b.pak' if r.endswith('CefView') else r]=b'removable %d '%seed+r.encode()
     names={k:'Mu'+k for k in p['config']['blank']}; names['player']='MuMuPlayer'
     c=('{\r\n\t"product": {"version": "%s"},\r\n\t"exe_name": %s\r\n}'%(ver,json.dumps(names,indent=2).replace('\n','\r\n'))).encode()
     for r in p['config']['paths']: S[r]=(b'\xef\xbb\xbf' if 'main' in r else b'')+c
@@ -163,6 +173,45 @@ def toolbar_template():
     r=tree('bar'); rel='configs/main/customer_config.json'; q=put(r,rel,b'{"setting":{"render":1}}'); b=open(q,'rb').read(); rc,o=run('status',r); ok('add toolbar buttons' in o and open(q,'rb').read()==b,o)
     rc,o=run('apply',r); ok(rc==0,o); ok(json.load(open(q))=={'setting':{'render':1,'toolbar':D.TOOLBAR}}); b=open(q,'rb').read(); run('apply',r); ok(open(q,'rb').read()==b)
     b=b'{"setting":{"toolbar":{"topmost_items":"kBack"}}}'; put(r,rel,b); run('apply',r); ok(open(q,'rb').read()==b,'own toolbar kept')
+@test
+def install_config_writable():
+    r=tree('cfgw'); rc,o=run('apply',r); ok(rc==0,o)
+    for rel in('configs/install_config.json','configs/main/install_config.json'):
+        p=os.path.join(r,*rel.split('/'))
+        ok(bool(os.stat(p).st_mode&stat.S_IWRITE),rel+' should stay writable')
+        os.chmod(p,stat.S_IREAD)
+    rc,o=run('status',r); ok(rc==0 and 'clear read-only flag' in o,o)
+    rc,o=run('apply',r); ok(rc==0 and 'clear read-only flag' in o,o)
+    for rel in('configs/install_config.json','configs/main/install_config.json'):
+        p=os.path.join(r,*rel.split('/'))
+        ok(bool(os.stat(p).st_mode&stat.S_IWRITE),rel+' read-only not cleared')
+    rc,o=run('apply',r); ok(rc==0 and 'clear read-only flag' not in o,o)
+@test
+def optional_android12_engine():
+    r=tree('opt12_no',ver=B)
+    rc,o=run('status',r); ok(rc==0 and 'not installed (optional)' in o,o)
+    rc,o=run('apply',r,'--untested'); ok(rc==0,o)
+    ok(not os.path.exists(os.path.join(r,'nx_device','12.0')),'must not create 12.0 dir when absent')
+    rc,o=run('restore',r); ok(rc==0,o)
+    ok(not os.path.exists(os.path.join(r,'nx_device','12.0')),'restore must not create 12.0 dir when absent')
+    r2=tree('opt12_yes',ver=B)
+    p12=json.load(open(os.path.join(mk,'profiles',B+'.json'),encoding='utf-8'))
+    f12=[f for f in p12['files'] if f['path']=='nx_device/12.0/shell/MuMuNxDevice.exe'][0]
+    put(r2,f12['path'],OPT12)
+    put(r2,'nx_device/12.0/shell/CefView/a/b.pak',b'cef12')
+    put(r2,'nx_device/12.0/shell/crashpad_handler.exe',b'cp12')
+    put(r2,'nx_device/12.0/shell/MuMuNxCrashReporter.exe',b'cr12')
+    put(r2,'nx_device/12.0/shell/sentry.dll',b'stock sentry dev12')
+    a=snap(r2)
+    rc,o=run('apply',r2,'--untested'); ok(rc==0,o)
+    s=snap(r2)
+    ok('nx_device/12.0/shell/CefView/a/b.pak' not in s,'12.0 CefView not removed')
+    ok('nx_device/12.0/shell/crashpad_handler.exe' not in s,'12.0 crashpad not removed')
+    ok('nx_device/12.0/shell/MuMuNxCrashReporter.exe' not in s,'12.0 CrashReporter not removed')
+    ok('nx_device/12.0/shell/location.bat' in s and 'nx_device/12.0/shell/location.py' in s,'12.0 location not deployed')
+    ok(s['nx_device/12.0/shell/sentry.dll'][0]==open(os.path.join(mk,'sentry_stub.dll'),'rb').read(),'12.0 sentry not stubbed')
+    ok(s[f12['path']][0]!=a[f12['path']][0],'12.0 MuMuNxDevice.exe not patched')
+    rc,o=run('restore',r2); ok(rc==0 and snap(r2)==a,o)
 @test
 def apply_purge():
     r=tree('apply_p'); a=snap(r,True); bk=os.path.join(r,'debloat_backup')

@@ -248,6 +248,7 @@ def find_adb(root):
     for p in (
         os.path.join(root, 'nx_main', 'adb.exe'),
         os.path.join(root, 'nx_device', '15.0', 'shell', 'adb.exe'),
+        os.path.join(root, 'nx_device', '12.0', 'shell', 'adb.exe'),
     ):
         if os.path.isfile(p):
             return p
@@ -391,6 +392,11 @@ def merge_marked_block(text, domains=HOSTS_BLOCKLIST, begin=HOSTS_MARK_BEGIN, en
     return base + sep + '\n'.join(block) + '\n'
 
 
+def merge_hosts_file(text, domains=HOSTS_BLOCKLIST, begin=HOSTS_MARK_BEGIN, end=HOSTS_MARK_END):
+    entries = ['0.0.0.0 ' + d for d in domains]
+    return merge_marked_block(text, entries, begin, end)
+
+
 def has_bindhosts(adb, dev):
     _, out = run_tool(adb, '-s', dev, 'shell',
                       'su -c "test -d %s -o -d /data/adb/modules/bindhosts && echo BH || echo NOBH"' % BINDHOSTS_DIR)
@@ -500,10 +506,32 @@ def apply_hosts(adb, dev, dry_run=False):
 
     _, ksu_out = run_tool(adb, '-s', dev, 'shell', 'su -c "test -d /data/adb/modules && echo KSU || echo NOKSU"')
     if ksu_out.splitlines()[-1:] != ['KSU']:
-        raise Stop(
-            '/data/adb/modules was not found. '
-            'Enable KernelSU in VM settings and restart the VM first.'
-        )
+        if dry_run:
+            print('dry-run  hosts (/system/etc/hosts on writable system disk): %d blocked domains' % len(HOSTS_BLOCKLIST))
+            return
+        _, rm_out = run_tool(adb, '-s', dev, 'shell',
+                             'su -c "(mount -o remount,rw / 2>/dev/null || mount -o remount,rw /system 2>/dev/null) && echo RW_OK || echo RW_FAIL"')
+        if 'RW_OK' not in rm_out:
+            raise Stop(
+                '/data/adb/modules was not found and /system is read-only. '
+                'Enable KernelSU (Android 15) or switch the VM system disk to writable in VM settings (Android 12).'
+            )
+        try:
+            _, cur = run_tool(adb, '-s', dev, 'shell', 'su -c "cat /system/etc/hosts 2>/dev/null || true"')
+            merged = merge_hosts_file(cur)
+            script = [
+                'set -e',
+                "printf '%%s' %s > /system/etc/hosts" % sh_quote(merged),
+                'chmod 0644 /system/etc/hosts',
+                'chcon u:object_r:system_file:s0 /system/etc/hosts 2>/dev/null || true',
+            ]
+            rc, out = run_tool(adb, '-s', dev, 'shell', 'su -c %s' % sh_quote('; '.join(script)))
+            if rc != 0:
+                raise Stop('failed to update /system/etc/hosts: %s' % out[:200])
+        finally:
+            run_tool(adb, '-s', dev, 'shell', 'su -c "mount -o remount,ro / 2>/dev/null || mount -o remount,ro /system 2>/dev/null || true"')
+        print('hosts    updated /system/etc/hosts (%d domains)' % len(HOSTS_BLOCKLIST))
+        return
     if dry_run:
         print('dry-run  hosts (%s): %d blocked domains' % (KSU_HOSTS_MODULE, len(HOSTS_BLOCKLIST)))
         return
@@ -553,6 +581,20 @@ def restore_hosts(adb, dev, dry_run=False):
     if check_ksu_module(adb, dev, KSU_HOSTS_MODULE):
         run_tool(adb, '-s', dev, 'shell', 'su -c "rm -rf %s"' % KSU_HOSTS_MODULE)
         print('removed  KernelSU hosts module %s (reboot VM to restore stock hosts)' % KSU_HOSTS_MODULE)
+        did_any = True
+    _, sys_hosts = run_tool(adb, '-s', dev, 'shell', 'su -c "cat /system/etc/hosts 2>/dev/null || true"')
+    if HOSTS_MARK_BEGIN in sys_hosts:
+        _, rm_out = run_tool(adb, '-s', dev, 'shell',
+                             'su -c "(mount -o remount,rw / 2>/dev/null || mount -o remount,rw /system 2>/dev/null) && echo RW_OK || echo RW_FAIL"')
+        if 'RW_OK' not in rm_out:
+            raise Stop('/system/etc/hosts has a mumu-debloat block but /system is read-only.')
+        try:
+            cleaned = strip_marked_block(sys_hosts)
+            run_tool(adb, '-s', dev, 'shell',
+                     'su -c %s' % sh_quote("printf '%%s' %s > /system/etc/hosts" % sh_quote(cleaned)))
+        finally:
+            run_tool(adb, '-s', dev, 'shell', 'su -c "mount -o remount,ro / 2>/dev/null || mount -o remount,ro /system 2>/dev/null || true"')
+        print('removed  mumu-debloat block from /system/etc/hosts')
         did_any = True
     if not did_any:
         print('ok       hosts blocklist: not installed')
@@ -934,7 +976,14 @@ def process_vm(adb, vm, mode, targets, system_disk=False, hosts=False,
                         print('hosts:   bindhosts %s: %s' % (BINDHOSTS_BLACKLIST, st))
                     else:
                         has_hosts = check_ksu_module(adb, dev, KSU_HOSTS_MODULE)
-                        print('hosts:   KernelSU module %s: %s' % (KSU_HOSTS_MODULE, 'installed' if has_hosts else 'not installed'))
+                        if has_hosts:
+                            print('hosts:   KernelSU module %s: installed' % KSU_HOSTS_MODULE)
+                        else:
+                            _, sys_hosts = run_tool(adb, '-s', dev, 'shell', 'su -c "cat /system/etc/hosts 2>/dev/null || true"')
+                            if HOSTS_MARK_BEGIN in sys_hosts:
+                                print('hosts:   /system/etc/hosts: active')
+                            else:
+                                print('hosts:   KernelSU module %s: not installed' % KSU_HOSTS_MODULE)
             else:
                 print('root:    not granted to Shell (omit --system-disk/--hosts for rootless ADB mode)')
     else:
@@ -1248,6 +1297,8 @@ def status_base(root):
         print('=== Base image: %s ===' % name)
         if hook_ok:
             print('hook:    ready (KernelSU %s with MUMUBASE1 extractor)' % patch.info['kernelsu'])
+        elif not patch:
+            print('hook:    unsupported (no KernelSU base-image hook for this Android version; use live ADB mode)')
         else:
             print('hook:    NOT READY (state=%s; close MuMu and run debloat\\kernelsu.bat first)' % (state or 'unknown'))
         with Vdi(cur) as v:
@@ -1289,7 +1340,10 @@ def apply_base(root, targets, cache_dir, keyboard=False, keyboard_apk=None, keyb
         for cur in images:
             name = os.path.basename(os.path.dirname(cur))
             patch, state = ksu_kind(cur, patches)
-            hook_ok = bool(patch and state == 'patched' and patch.info.get('base_hook'))
+            if not patch:
+                print('dry-run  base %s: skipped (unsupported base image)' % name)
+                continue
+            hook_ok = bool(state == 'patched' and patch.info.get('base_hook'))
             print('dry-run  base %s: hook=%s | features=%s | pkgs=%d dirs=%d' % (
                 name, 'ready' if hook_ok else 'NOT READY', ','.join(feats),
                 len(targets), sum(1 for _, r, _, _ in targets if r)))
@@ -1299,7 +1353,10 @@ def apply_base(root, targets, cache_dir, keyboard=False, keyboard_apk=None, keyb
     for cur in images:
         name = os.path.basename(os.path.dirname(cur))
         patch, state = ksu_kind(cur, patches)
-        if not patch or state != 'patched' or not patch.info.get('base_hook'):
+        if not patch:
+            print('skipped  %s: unsupported base image (no KernelSU base-image hook), left alone' % name)
+            continue
+        if state != 'patched' or not patch.info.get('base_hook'):
             raise Stop(
                 '%s does not have the latest KernelSU base-image hook (state=%s). '
                 'Close MuMuPlayer and run debloat\\kernelsu.bat first.' % (name, state or 'unknown')
@@ -1313,6 +1370,8 @@ def apply_base(root, targets, cache_dir, keyboard=False, keyboard_apk=None, keyb
             if max(at, p8_off) < min(at + n, p8_off + p8_sz):
                 raise Stop('%s partition 8 overlaps KernelSU patch ranges.' % name)
         ready.append((cur, name, p8_off, p8_sz))
+    if not ready:
+        raise Stop('no supported base image found under %s (only Android 15 base images with the KernelSU hook are supported).' % root)
     tar_bytes, hdr_bytes, manifest = build_base_tar(
         targets, cache_dir,
         keyboard=keyboard, keyboard_apk=keyboard_apk, keyboard_config=keyboard_config,
