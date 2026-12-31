@@ -18,7 +18,9 @@ Optional replacements & root features (root flags require su granted to Shell in
                   module at /data/adb/modules/mumu_vm_debloat. Alias: --root-purge.
   --keyboard      Install the Plektra 26.12 physical-keyboard IME, load the settings backup
                   debloat/plektra.zip (--keyboard-config PATH for another one; a Plektra that already
-                  has settings keeps them), then disable Sogou. --keyboard-apk PATH: local APK.
+                  has settings keeps them), install debloat/mumu_ime_bridge.apk (LSPosed bridge that
+                  forwards Plektra IME events to MuMu nemuinit so game keybinds suspend during text
+                  input), then disable com.sohu.inputmethod.sogou.chuizi. --keyboard-apk PATH: local APK.
   --browser       Install Cromite (Chromium with ad blocking, x86_64) and make it the default browser.
                   --browser-apk PATH: local APK.
   --ksu-modules   Install/manage the KernelSU module stack from debloat/ksu_modules.json
@@ -59,6 +61,8 @@ KBD_APK_NAME = 'Plektra-26.12-no-accessibility.apk'
 KBD_URL = 'https://github.com/pkb-rocks/plektra/releases/download/v26.12/Plektra-26.12-no-accessibility.apk'
 KBD_SHA256 = '3178f41a7b35ad4db7db2b52db810de3d4e56252c33dd6f7dbd96436eb19c0e2'
 KBD_CONFIG = os.path.join(HERE, 'plektra.zip')
+IME_BRIDGE_PKG = 'com.mumu.imebridge'
+IME_BRIDGE_APK = os.path.join(HERE, 'mumu_ime_bridge.apk')
 BROWSER_PKG = 'org.cromite.cromite'
 LAUNCHER_EDITS = os.path.join(HERE, 'launcher.json')
 # apps in the base payload are mounted over the folder of a removed app, so the first desktop already has them
@@ -706,13 +710,30 @@ def restore_browser(adb, dev, dry_run=False):
     print('removed  Cromite' if 'Success' in out else 'ok       Cromite: not installed')
 
 
+def render_lspd_enable_bridge():
+    """Root shell lines that enable com.mumu.imebridge for Plektra in LSPosed's DB (if installed)."""
+    db = '/data/adb/lspd/config/modules_config.db'
+    return [
+        'DB=%s' % db,
+        'APK="$(pm path %s 2>/dev/null | head -n1 | cut -d: -f2)"' % IME_BRIDGE_PKG,
+        'if [ -f "$DB" ] && [ -n "$APK" ] && [ -x /system/bin/sqlite3 ]; then',
+        '  /system/bin/sqlite3 "$DB" "INSERT OR REPLACE INTO modules (module_pkg_name, apk_path) VALUES (\'%s\', \'$APK\');'
+        ' INSERT OR REPLACE INTO modules_state (module_pkg_name, user_id, enabled, scope_request_blocked) VALUES (\'%s\', 0, 1, 0);'
+        ' INSERT OR REPLACE INTO scope (module_pkg_name, app_pkg_name, user_id) VALUES (\'%s\', \'%s\', 0);" && echo lspd-bridge-ok'
+        % (IME_BRIDGE_PKG, IME_BRIDGE_PKG, IME_BRIDGE_PKG, KBD_PKG),
+        '  am force-stop %s >/dev/null 2>&1 || true' % KBD_PKG,
+        'fi',
+    ]
+
+
 def status_keyboard(adb, dev, all_pkgs, act_pkgs, dis_pkgs):
     _, cur = run_tool(adb, '-s', dev, 'shell', 'settings get secure default_input_method')
     _, soft_hw = run_tool(adb, '-s', dev, 'shell', 'settings get secure show_ime_with_hard_keyboard')
     fx = classify(KBD_PKG, all_pkgs, act_pkgs, dis_pkgs)
     sg = classify(SOGOU_PKG, all_pkgs, act_pkgs, dis_pkgs)
-    print('ime:     default=%s | Plektra=%s | Sogou=%s | show_soft_with_hw=%s' % (
-        cur or '(none)', fx, sg, soft_hw or '(default)'))
+    br = classify(IME_BRIDGE_PKG, all_pkgs, act_pkgs, dis_pkgs)
+    print('ime:     default=%s | Plektra=%s | bridge=%s | Sogou=%s | show_soft_with_hw=%s' % (
+        cur or '(none)', fx, br, sg, soft_hw or '(default)'))
 
 
 def apply_keyboard(adb, dev, cache_dir, apk_path=None, dry_run=False, mgr=None, idx=None, config=KBD_CONFIG):
@@ -738,6 +759,17 @@ def apply_keyboard(adb, dev, cache_dir, apk_path=None, dry_run=False, mgr=None, 
         print('install  Plektra (%s)' % os.path.basename(local_apk))
     if 'kbd-config-ok' not in run_as_root(mgr, idx, render_kbd_config(config)):
         print('WARNING  could not load the Plektra settings; import %s from its backup screen' % config)
+    bridge_msg = ''
+    if os.path.isfile(IME_BRIDGE_APK):
+        _, bout = run_tool(adb, '-s', dev, 'install', '-r', IME_BRIDGE_APK, timeout=60)
+        if 'Success' in bout:
+            lspd_out = run_as_root(mgr, idx, render_lspd_enable_bridge()) if mgr and idx is not None else ''
+            if 'lspd-bridge-ok' in lspd_out:
+                bridge_msg = ' + LSPosed bridge enabled (reboot VM to activate hook)'
+            else:
+                bridge_msg = ' + bridge APK installed (enable in LSPosed for %s)' % KBD_PKG
+        else:
+            print('WARNING  IME bridge install failed: %s' % bout[:200])
     run_tool(adb, '-s', dev, 'shell', 'ime enable %s' % KBD_IME)
     run_tool(adb, '-s', dev, 'shell', 'ime set %s' % KBD_IME)
     _, selected = run_tool(adb, '-s', dev, 'shell', 'settings get secure default_input_method')
@@ -748,16 +780,17 @@ def apply_keyboard(adb, dev, cache_dir, apk_path=None, dry_run=False, mgr=None, 
     run_tool(adb, '-s', dev, 'shell', 'am force-stop %s' % SOGOU_PKG)
     _, dout = run_tool(adb, '-s', dev, 'shell', 'pm disable-user --user 0 %s' % SOGOU_PKG)
     if 'disabled' in dout.lower() or 'new state' in dout.lower():
-        print('keyboard Plektra active (show_ime_with_hard_keyboard=0); disabled %s' % SOGOU_PKG)
+        print('keyboard Plektra active%s (show_ime_with_hard_keyboard=0); disabled %s' % (bridge_msg, SOGOU_PKG))
     else:
-        print('WARNING  Plektra active (show_ime_with_hard_keyboard=0), but disabling %s returned: %s' % (
-            SOGOU_PKG, dout[:120]))
+        print('WARNING  Plektra active%s (show_ime_with_hard_keyboard=0), but disabling %s returned: %s' % (
+            bridge_msg, SOGOU_PKG, dout[:120]))
 
 
 def restore_keyboard(adb, dev, dry_run=False):
     if dry_run:
         print('dry-run  keyboard: delete show_ime_with_hard_keyboard, re-enable %s and set as default IME' % SOGOU_PKG)
         return
+    run_tool(adb, '-s', dev, 'shell', 'pm uninstall %s >/dev/null 2>&1 || true' % IME_BRIDGE_PKG)
     run_tool(adb, '-s', dev, 'shell', 'settings delete secure show_ime_with_hard_keyboard')
     run_tool(adb, '-s', dev, 'shell', 'pm enable --user 0 %s' % SOGOU_PKG)
     _, imes = run_tool(adb, '-s', dev, 'shell', 'ime list -a -s')
@@ -1161,6 +1194,10 @@ def render_base_boot_completed():
         'if [ -f "$MB/apps/plektra.apk/plektra.apk" ]; then',
         '  if pm path %s >/dev/null 2>&1 || pm install -r "$MB/apps/plektra.apk/plektra.apk"; then' % KBD_PKG,
         '    sh "$MB/kbd_config.sh"',
+        '    if [ -f "$MB/mumu_ime_bridge.apk" ]; then',
+        '      pm path %s >/dev/null 2>&1 || pm install -r "$MB/mumu_ime_bridge.apk" >/dev/null 2>&1 || true' % IME_BRIDGE_PKG,
+        '      [ -f "$MB/lspd_bridge.sh" ] && sh "$MB/lspd_bridge.sh" || true',
+        '    fi',
         '    j=0',
         '    while [ "$j" -lt 20 ]; do',
         '      ime list -a -s 2>/dev/null | grep -qx "%s" && break' % KBD_IME,
@@ -1245,6 +1282,10 @@ def build_base_tar(targets, cache_dir, keyboard=False, keyboard_apk=None, keyboa
             with open(local_apk, 'rb') as f:
                 _tar_add_bytes(tf, 'apps/plektra.apk/plektra.apk', f.read())
             _tar_add_bytes(tf, 'kbd_config.sh', ('\n'.join(render_kbd_config(keyboard_config)) + '\n').encode('utf-8'))
+            if os.path.isfile(IME_BRIDGE_APK):
+                with open(IME_BRIDGE_APK, 'rb') as f:
+                    _tar_add_bytes(tf, 'mumu_ime_bridge.apk', f.read())
+                _tar_add_bytes(tf, 'lspd_bridge.sh', ('\n'.join(render_lspd_enable_bridge()) + '\n').encode('utf-8'), 0o755)
             features.append('keyboard:plektra')
         if browser:
             apk = os.path.abspath(browser_apk) if browser_apk else download_cached(
@@ -1530,7 +1571,7 @@ def main():
     ap.add_argument('--hosts', action='store_true',
                     help='install/remove telemetry & ad hosts blocklist (auto-integrates with bindhosts)')
     ap.add_argument('--keyboard', action='store_true',
-                    help='replace Sogou keyboard with Plektra 26.12, set up from debloat/plektra.zip')
+                    help='replace stock host IME with Plektra 26.12 + LSPosed nemuinit bridge (mumu_ime_bridge.apk)')
     ap.add_argument('--keyboard-apk', help='local Plektra APK path (default: download 26.12)')
     ap.add_argument('--keyboard-config', default=KBD_CONFIG, help='Plektra settings backup zip (default: debloat/plektra.zip)')
     ap.add_argument('--browser', action='store_true', help='install Cromite (x86_64) as the default browser')

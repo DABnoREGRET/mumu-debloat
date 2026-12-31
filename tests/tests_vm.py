@@ -544,7 +544,8 @@ class VmDebloatTests(unittest.TestCase):
                 with tarfile.open(fileobj=io.BytesIO(tar_data), mode='r:') as tf:
                     names = tf.getnames()
                     for req in ('post_mount.sh', 'boot_completed.sh', 'manifest.json', 'bloat_dirs.txt',
-                                'bloat_pkgs.txt', 'apps/plektra.apk/plektra.apk', 'hosts', 'hosts_domains.txt', 'kbd_config.sh', 'launcher.sh', 'apps/browser.apk/browser.apk'):
+                                'bloat_pkgs.txt', 'apps/plektra.apk/plektra.apk', 'mumu_ime_bridge.apk', 'lspd_bridge.sh',
+                                'hosts', 'hosts_domains.txt', 'kbd_config.sh', 'launcher.sh', 'apps/browser.apk/browser.apk'):
                         self.assertIn(req, names)
                     self.assertNotIn('lawnchair16.apk', names)
                     pm_sh = tf.extractfile('post_mount.sh').read()
