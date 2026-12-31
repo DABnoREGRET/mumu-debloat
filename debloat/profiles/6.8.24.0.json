@@ -1257,6 +1257,547 @@
      "new": "50000000"
     }
    ]
+  },
+  {
+   "path": "nx_device/12.0/shell/MuMuNxDevice.exe",
+   "optional": true,
+   "size": 50990528,
+   "stock_sha256": "329324ae9d02a66f8f5cb8930a265d39bed7c8ff523f891fb0090e50f6f9f84e",
+   "pe": true,
+   "edits": [
+    {
+     "feature": "feedback",
+     "note": "VT error page: hide submit feedback",
+     "offset": 3476620,
+     "old": "488bd3498bceff15e872c802",
+     "new": "488bcb0f1f00ff151074c802"
+    },
+    {
+     "feature": "feedback",
+     "note": "error page: hide submit feedback",
+     "offset": 3480616,
+     "old": "488bd3498bceff154c63c802",
+     "new": "488bcb0f1f00ff157464c802"
+    },
+    {
+     "feature": "account",
+     "note": "startup page: no Remove Ads VIP button",
+     "offset": 3666720,
+     "old": "40",
+     "new": "c3"
+    },
+    {
+     "feature": "feedback",
+     "note": "VM feedback window never opens",
+     "offset": 3716992,
+     "old": "44",
+     "new": "c3"
+    },
+    {
+     "feature": "feedback",
+     "note": "feedback trigger no-op",
+     "offset": 3924800,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "remote",
+     "note": "menu: no Remote item",
+     "offset": 3971495,
+     "old": "4d8b8e58080000",
+     "new": "e98d0000006690"
+    },
+    {
+     "feature": "game-boost",
+     "note": "menu: no Game Boost item",
+     "offset": 3971669,
+     "old": "0f84ba050000",
+     "new": "e9bb05000090"
+    },
+    {
+     "feature": "help-menu",
+     "note": "main menu: skip Help center submenu, add Problem diagnosis directly to mainMenu",
+     "offset": 3986656,
+     "old": "c7442420ffffffff4533c94c",
+     "new": "498b9e58080000e9f6060000"
+    },
+    {
+     "feature": "feedback",
+     "note": "help menu: no Feedback item",
+     "offset": 3989303,
+     "old": "c685d014000000",
+     "new": "e93a0300006690"
+    },
+    {
+     "feature": "help-menu",
+     "note": "main menu: skip attachSubMenu for removed Help center",
+     "offset": 3990134,
+     "old": "4c8bc3",
+     "new": "eb1090"
+    },
+    {
+     "feature": "help-menu",
+     "note": "main menu: skip dtor for skipped Help center item",
+     "offset": 3991186,
+     "old": "488d8dd8060000",
+     "new": "eb250f1f440000"
+    },
+    {
+     "feature": "location-btn",
+     "note": "openVirtualLocationWindow: jump to standalone location.bat cave",
+     "offset": 4195472,
+     "old": "4055535657",
+     "new": "e96b731b02"
+    },
+    {
+     "feature": "remote",
+     "note": "MuMu Remote trigger no-op",
+     "offset": 4277616,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "game-boost",
+     "note": "triggerUU no-op",
+     "offset": 4286352,
+     "old": "40",
+     "new": "c3"
+    },
+    {
+     "feature": "startup-carousel",
+     "note": "ShellWindow::updateStartupImage: skip promo image copy loop",
+     "offset": 4304665,
+     "old": "0f84d7010000",
+     "new": "90e9d7010000"
+    },
+    {
+     "feature": "lazy-cef",
+     "note": "skip post-boot CEF warmup (init on demand when webview opens)",
+     "offset": 4308484,
+     "old": "7411",
+     "new": "eb11"
+    },
+    {
+     "feature": "startup-carousel",
+     "note": "StartupBkWidget::updateCarouselBkImages: force clean default logo fallback",
+     "offset": 4336132,
+     "old": "0f85e3010000",
+     "new": "90e9e3010000"
+    },
+    {
+     "feature": "game-boost",
+     "note": "toolbar kUU off",
+     "offset": 4579412,
+     "old": "faea4500",
+     "new": "33ea4500"
+    },
+    {
+     "feature": "remote",
+     "note": "toolbar UU remote off 1",
+     "offset": 4579420,
+     "old": "d7eb4500",
+     "new": "33ea4500"
+    },
+    {
+     "feature": "remote",
+     "note": "toolbar UU remote off 2",
+     "offset": 4579484,
+     "old": "1bec4500",
+     "new": "33ea4500"
+    },
+    {
+     "feature": "remote",
+     "note": "toolbar kMuMuRemote off",
+     "offset": 4579520,
+     "old": "1bec4500",
+     "new": "33ea4500"
+    },
+    {
+     "feature": "game-boost",
+     "note": "boost state cannot re-add button",
+     "offset": 4597904,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "game-zone",
+     "note": "shortcut settings: no Game Zone row",
+     "offset": 10585658,
+     "old": "0f840d010000",
+     "new": "90e90d010000"
+    },
+    {
+     "feature": "cef-nolog",
+     "note": "QCefConfig::setLogLevel(LOGSEVERITY_DISABLE)",
+     "offset": 10901337,
+     "old": "ba03000000",
+     "new": "ba63000000"
+    },
+    {
+     "feature": "cef-nolog",
+     "note": "CEF --log-severity=disable",
+     "offset": 10902312,
+     "old": "4c8d254d92b80185c04c0f45e1",
+     "new": "4c8d25117bbb01909090909090"
+    },
+    {
+     "feature": "cef-nolog",
+     "note": "CEF skip --log-file switch",
+     "offset": 10902460,
+     "old": "0f8488000000",
+     "new": "90e988000000"
+    },
+    {
+     "feature": "nolog",
+     "note": "CefCrashDiagnostics::configure no-op",
+     "offset": 10970368,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "location-fix",
+     "note": "default location coordinate fix",
+     "offset": 11516451,
+     "old": "48b84444444444440040",
+     "new": "48b88988888888083540"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiTamper::input filter 2 (wiped)",
+     "offset": 13560080,
+     "old": "48895c2408574883ec20488bf9b910000000e8806931ff488bd84885c0741b0f57c00f1100488bc8ff15423f2e02488d05139e9e01488903eb0233dbff155e362e02488bd3488bc8ff152a3f2e02e8203d3f014885ff740dba01000000488bcfe8495137ff33c0488b5c24304883c4205fc3",
+     "new": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiTamper::input filter 3 (wiped)",
+     "offset": 13560224,
+     "old": "48895c2408574883ec20488bf9b910000000e8f06831ff488bd84885c0741b0f57c00f1100488bc8ff15b23e2e02488d05c39e9e01488903eb0233dbff15ce352e024885c07412ff15c3352e02488bd3488bc8ff158f3e2e02e8853c3f014885ff740dba01000000488bcfe8ae5037ff33c0488b5c24304883c4205fc3",
+     "new": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiTamper::input filter 1 (wiped)",
+     "offset": 13560528,
+     "old": "48895c2408574883ec20488bf9b910000000e8c06731ff488bd84885c07415488bc8ff15883d2e02488d05399c9e01488903eb0233dbff15a4342e02488bd3488bc8ff15703d2e02e8663b3f014885ff740dba01000000488bcfe88f4f37ff33c0488b5c24304883c4205fc3",
+     "new": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiTamper::sqrt_loop (wiped)",
+     "offset": 13576880,
+     "old": "40534883ec300f297424200f57f66690f20f1174244833db0f1f840000000000660f6ecb0f57c0f30fe6c9660f2ec17706660f51c1eb080f28c1e85e623f01f20f104c2448ffc3f20f58c1f20f1144244881fb809698007cc7488d4c244848c744244832000000e8ee0e37ffeba2",
+     "new": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiTamper::watcher2 (wiped)",
+     "offset": 13578912,
+     "old": "48895c241048897424185557415441564157488dac24c0ebffffb840150000e8082732ff482be00f29b424301500000f29bc2420150000440f29842410150000440f298c2400150000488b05900f06024833c4488985f01300004c8bf94533e4458bf4e8dff13e01c785e4130000ffffffff894564ba01000000660f1f4400008bc8c1e91e33c869c16589076c03c28944956448ffc24881fa7002000072e1c7456070020000660f6f35422a8f01660f6f3d6a5a9e010fb67c24300fb65c243066440f6f05f7c7980166440f6f0d6e5a9e01498b0fe8125638ff8bf0498b0fe89a6636ff85f60f8e2807000084c00f852007000041ffc6418bd6488d4d40e87cb838ff908bd6488d4d20e870b838ff900f57c00f1145800f57c9f30f7f4d90b970000000e8de1e31ff488bc848894580f30f7f7d900f2805a4579e010f11000f280daa579e010f1148100f2805af579e010f1140200f280db4579e010f1148300f2805b9579e010f1140400f280dbe579e010f114850f20f1005c2579e01f20f1140608b05bf579e018941680fb705b9579e016689416cc6416e00488d5580488d4dc0e8c04332ff904c8d4d204c8bc0400fb6d7488d4da0e8941031ff90488b4db0488b55b8488bc2482bc14883f80f7237488d410f488945b0488d75a04883fa0f480f4775a04803f141b80f000000488d15d1569e01488bcee8e2573f01c6460f00488d45a0eb2148c74424200f0000004c8d0daf569e014533c0ba0f000000488d4da0e888ac33ff0f10000f1145e00f1048100f114df04c89601048c740180f000000c600004c8d4d404c8d45e00fb6d3488d4d00e8f50f31ff90488d4d00e8cef233ff90488b55184883fa0f763248ffc2488b4d00488bc14881fa0010000072194883c227488b49f8482bc14883e8084883f81f0f87ee060000e87c0537ff90488b55f84883fa0f763248ffc2488b4de0488bc14881fa0010000072194883c227488b49f8482bc14883e8084883f81f0f87c8060000e8400537ff90488b55b84883fa0f763148ffc2488b4da0488bc14881fa0010000072194883c227488b49f8482bc14883e8084883f81f0f87a2060000e8040537fff30f7f75b0c645a000488b55d84883fa0f763148ffc2488b4dc0488bc14881fa0010000072194883c227488b49f8482bc14883e8084883f81f0f8774060000e8c00437fff30f7f75d0c645c000488b55984883fa0f763148ffc2488b4d80488bc14881fa0010000072194883c227488b49f8482bc14883e8084883f81f0f8746060000e87c0437fff30f7f7590c6458000488b55384883fa0f763248ffc2488b4d20488bc14881fa0010000072194883c227488b49f8482bc14883e8084883f81f0f8718060000e8380437ff90488b55584883fa0f763148ffc2488b4d40488bc14881fa0010000072194883c227488b49f8482bc14883e8084883f81f0f87f2050000e8fc0337ff4183fe0a0f8c150500000f57c00f1145800f57c9f30f7f4d90b990000000e8c21b31ff488bc848894580f3440f7f4d900f280517559e010f11000f280d1d559e010f1148100f280522559e010f1140200f280d27559e010f1148300f28052c559e010f1140400f280d31559e010f1148500f280536559e010f1140600f280d3b559e010f1148700fb70540559e0166898180000000c6818200000000488d5580488d4dc0e89d4032ff90488bc8e860f033ff90488b55d84883fa0f763148ffc2488b4dc0488bc14881fa0010000072194883c227488b49f8482bc14883e8084883f81f0f871a050000e80e0337fff30f7f75d0c645c000488b55984883fa0f763148ffc2488b4d80488bc14881fa0010000072194883c227488b49f8482bc14883e8084883f81f0f87ec040000e8ca0237ff0f57c00f1145800f57c9f30f7f4d90b950000000e89a1a31ff488bc848894580f3440f7f45900f28058f519e010f11000f280d95519e010f1148100f28059a519e010f1140200f280d9f519e010f1148300fb705a4519e0166894140c6414200488d5580488d4dc0e8a73f32ff90488bc8e86aef33ff90488b55d84883fa0f763148ffc2488b4dc0488bc14881fa0010000072194883c227488b49f8482bc14883e8084883f81f0f8750040000e8180237fff30f7f75d0c645c000488b55984883fa0f763148ffc2488b4d80488bc14881fa0010000072194883c227488b49f8482bc14883e8084883f81f0f8722040000e8d40137ffb901000000e8b31931ff488945a0488d4c247848894c242844896424204c8bc84c8d05fce431ff33d233c9ff154d642e0248894424704885c00f8450040000837c2478000f843a0400000f28442470660f7f45a0488d4da0e8dceb3e0185c00f851f0400000f57c0660f7f442470b901000000e8451931ff488945a0488d4c246848894c242844896424204c8bc84c8d05efed35ff33d233c9ff15df632e0248894424604885c00f84c7030000837c2468000f84b10300000f28442460660f7f45a0488d4da0e86eeb3e0185c00f85960300000f57c0660f7f442460b901000000e8d71831ff488945a0488d4c245848894c242844896424204c8bc84c8d05bf1435ff33d233c9ff1571632e0248894424504885c00f843e030000837c2458000f84280300000f28442450660f7f45a0488d4da0e800eb3e0185c00f850d0300000f57c0660f7f442450b901000000e8691831ff488945a0488d4c244848894c242844896424204c8bc84c8d0586ef33ff33d233c9ff1503632e0248894424404885c00f84b5020000837c2448000f849f0200000f28442440660f7f45a0488d4da0e892ea3e0185c00f85840200000f57c0660f7f442440e8213633ff488bc8e85e1433ffe92a0100004585f60f8e240100000f57c00f1145800f57c9f30f7f4d90b970000000e8d11731ff488bc848894580f30f7f7d900f2805c7519e010f11000f280dcd519e010f1148100f2805d2519e010f1140200f280dd7519e010f1148300f2805dc519e010f1140400f280de1519e010f114850f20f1005e5519e01f20f1140608b05e2519e018941680fb705dc519e016689416cc6416e00488d5580488d4dc0e8b33c32ff90488bc8e876ec33ff90488b55d84883fa0f763148ffc2488b4dc0488bc14881fa0010000072194883c227488b49f8482bc14883e8084883f81f0f87f4010000e824ff36fff30f7f75d0c645c000488b55984883fa0f763148ffc2488b4d80488bc14881fa0010000072194883c227488b49f8482bc14883e8084883f81f0f87c6010000e8e0fe36ff458bf4488d4d60e81d0632ff8bc8486bc12e83f80b7714488d4d60e8090632ff8bc8486bc12e83f80c72ec48c1e820482dd3ffff7f483500000080488945a0488d4da0e8243132ffe947f7ffff4c896424204533c94533c033d233c9ff1548612e02904c896424204533c94533c033d233c9ff1532612e02904c896424204533c94533c033d233c9ff151c612e02904c896424204533c94533c033d233c9ff1506612e02904c896424204533c94533c033d233c9ff15f0602e02904c896424204533c94533c033d233c9ff15da602e02904c896424204533c94533c033d233c9ff15c4602e02904c896424204533c94533c033d233c9ff15ae602e02904c896424204533c94533c033d233c9ff1598602e02904c896424204533c94533c033d233c9ff1582602e02904c896424204533c94533c033d233c9ff156c602e0290b901000000e8b9563c01904489642448b906000000e8a9563c0190b901000000e89e563c01904489642458b906000000e88e563c0190b901000000e883563c01904489642468b906000000e873563c0190b901000000e868563c01904489642478b906000000e858563c01904c896424204533c94533c033d233c9ff15ea5f2e02904c896424204533c94533c033d233c9ff15d45f2e02cc",
+     "new": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiTamper::watcher1 (wiped)",
+     "offset": 13577424,
+     "old": "48895c241055488bec4881ec80000000488b05991506024833c4488945f8488bd9488d4db0ff1595fb2d0290488d55b0488b0be8e60537ff84c07414488d55b0488b0be86ca538ff84c00f85b00200000f57c00f1145b80f57c9f30f7f4dc8b970000000e86e2531ff488bc8488945b8660f6f0578609e01f30f7f45c80f2805cc5b9e010f11000f280dd25b9e010f1148100f2805d75b9e010f1140200f280ddc5b9e010f1148300f2805e15b9e010f1140400f280de65b9e010f114850f20f1005ea5b9e01f20f1140608b05e75b9e018941680fb705e15b9e016689416cc6416e00488d55b8488d4dd8e8484a32ff90488bc8e80bfa33ff90488b55f04883fa0f764748ffc2488b4dd8488bc14881fa00100000722f4883c227488b49f8482bc14883e8084883f81f761a48c7442420000000004533c94533c033d233c9ff15736f2e02cce8a30c37ff660f6f056d2f8f01f30f7f45e8c645d800488b55d04883fa0f764748ffc2488b4db8488bc14881fa00100000722f4883c227488b49f8482bc14883e8084883f81f761a48c7442420000000004533c94533c033d233c9ff15116f2e02cce8410c37ff0f57c00f1145b80f57c9f30f7f4dc8b950000000e8112431ff488bc8488945b8660f6f05bbcc9801f30f7f45c80f2805ff5a9e010f11000f280d055b9e010f1148100f28050a5b9e010f1140200f280d0f5b9e010f1148300fb705145b9e0166894140c6414200488d55b8488d4dd8e8174932ff90488bc8e8daf833ff90488b55f04883fa0f764748ffc2488b4dd8488bc14881fa00100000722f4883c227488b49f8482bc14883e8084883f81f761a48c7442420000000004533c94533c033d233c9ff15426e2e02cce8720b37ff660f6f053c2e8f01f30f7f45e8c645d800488b55d04883fa0f764748ffc2488b4db8488bc14881fa00100000722f4883c227488b49f8482bc14883e8084883f81f761a48c7442420000000004533c94533c033d233c9ff15e06d2e02cce8100b37ffe80d2e35ffe86cda38ffe8ad5833ffe8a28336ffe8014133ff488bc8e83e1f33ff90488d4db0ff1596132e02488b4df84833cce8667f34ff488b9c24980000004881c4800000005dc3",
+     "new": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiTamper::burn_spawn (wiped)",
+     "offset": 13582704,
+     "old": "48895c240848896c24184889742420574883ec6033ed48c744247878000000488d4c2478e8b12b32ff0f57c0f30f7f4424408bc548894424508bfd488b5c2448c644247800483bd8744cb901000000e8e31031ff4889442478488d73084889742428896c24204c8bc84c8d05d2fb30ff33d233c9ff157e5b2e024889034885c00f841c010000488b5c24484883c31048895c2448eb174c8d442478488bd3488d4c2440e8aa9031ff488b5c2448ffc783ff0b7d07488b442450eb85488b7c2440483bfb7449837f08007430e8a1e23e013947080f84be0000000f10070f2944243033d2488d4c2430e8cce23e0185c00f85ba0000000f57c00f11074883c710483bfb75c1488b5c2448488b7c24404885ff746e488bc7483bfb74140f1f44000083780800754c4883c010483bc375f1488b542450482bd74883e2f0488bc74881fa0010000072324883c227488b7ff8482bc74883e8084883f81f761d48896c24204533c94533c033d233c9ff15a75a2e02ccff15385b2e02cc488bcfe8cdf736ff4c8d5c2460498b5b10498b6b20498b7328498be35fc3b905000000e8cf503c0190892eb906000000e8c2503c0190b902000000e8b7503c01cc",
+     "new": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiTamper::pen1 (wiped)",
+     "offset": 13595632,
+     "old": "4883ec58b901000000e8a9de30ff4889442460488d4c243848894c2428c7442420000000004c8bc84c8d05eea931ff33d233c9ff153f292e0248894424304885c07430837c243800741e0f28442430660f7f442440488d4c2440e8d4b03e0185c075054883c458c3b901000000e87e1f3c0190c744243800000000b906000000e86b1f3c01cc",
+     "new": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiTamper::pen2 (wiped)",
+     "offset": 13595808,
+     "old": "4883ec58b901000000e8f9dd30ff4889442460488d4c243848894c2428c7442420000000004c8bc84c8d059fb235ff33d233c9ff158f282e0248894424304885c07430837c243800741e0f28442430660f7f442440488d4c2440e824b03e0185c075054883c458c3b901000000e8ce1e3c0190c744243800000000b906000000e8bb1e3c01cc",
+     "new": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiTamper::pen3 (wiped)",
+     "offset": 13595984,
+     "old": "4883ec58b901000000e849dd30ff4889442460488d4c243848894c2428c7442420000000004c8bc84c8d052dd934ff33d233c9ff15df272e0248894424304885c07430837c243800741e0f28442430660f7f442440488d4c2440e874af3e0185c075054883c458c3b901000000e81e1e3c0190c744243800000000b906000000e80b1e3c01cc",
+     "new": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiTamper::pen4 (wiped)",
+     "offset": 13596160,
+     "old": "4883ec58b901000000e899dc30ff4889442460488d4c243848894c2428c7442420000000004c8bc84c8d05b2b333ff33d233c9ff152f272e0248894424304885c07430837c243800741e0f28442430660f7f442440488d4c2440e8c4ae3e0185c075054883c458c3b901000000e86e1d3c0190c744243800000000b906000000e85b1d3c01cc",
+     "new": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiTamper::WinVerifyTrust check1 (wiped)",
+     "offset": 13603552,
+     "old": "4055488d6c24a94881ecb0000000488b058baf05024833c4488945470f57c0c745376bc5aa000f114517488bcac7451720000000c7453b44cdd011c7453f8cc200c0c745434fc295ee0f114527ff15adae2d020f57c048c745c7500000004889451f4c8d45c733c048c745e701000000488945f7488d55374889450f33c9488945cf488945d7488945ff48894507488d4517488945eff30f7f452748c745df02000000e84af13e013d00010b800f95c0488b4d474833cce8b01b34ff4881c4b00000005dc3",
+     "new": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiTamper::cert check2 (wiped)",
+     "offset": 13603808,
+     "old": "48895c24184889742420574881ec90000000488b0587ae05024833c44889842480000000488bfa488bf10f57c00f114424400f57c9f30f7f4c2450b960000000e882be30ff488bc84889442440660f6f051b929801f30f7f4424500f2805bef69d010f11000f280dc4f69d010f1148100f2805c9f69d010f1140200f280dcef69d010f1148300f2805d3f69d010f1140408b05d9f69d018941500fb705d3f69d0166894154c6415600488d542440488d4c2460e870e331ff90488bd0488d4c2438ff1509ad2d02488bd84c8bc7488d542430488bcee8f0ea37ff488bd3488bc8ff15b2ab2d020fb6d8488d4c2430ff159cae2d0290488d4c2438ff1590ae2d0290488b5424784883fa0f764848ffc2488b4c2460488bc14881fa00100000722f4883c227488b49f8482bc14883e8084883f81f761a48c7442420000000004533c94533c033d233c9ff155a082e02cce88aa536ff660f6f0554c88e01f30f7f442470c644246000488b5424584883fa0f764848ffc2488b4c2440488bc14881fa00100000722f4883c227488b49f8482bc14883e8084883f81f761a48c7442420000000004533c94533c033d233c9ff15f4072e02cce824a536ff0fb6c3488b8c24800000004833cce89f1934ff4c8d9c2490000000498b5b20498b7328498be35fc3",
+     "new": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiTamper::start1 (ret+wipe)",
+     "offset": 13618048,
+     "old": "4883ec2848894c2430488d542430488d0d0bd50f02e8862effff4883c428c3",
+     "new": "c3cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiTamper::start2 (ret+wipe)",
+     "offset": 13618096,
+     "old": "4883ec2848894c2430488d542430488d0debd40f02e8f62cffff4883c428c3",
+     "new": "c3cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiTamper::start3 (ret+wipe)",
+     "offset": 13618144,
+     "old": "4883ec2848894c2430488d542430488d0dcbd40f02e8662bffff4883c428c3",
+     "new": "c3cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "nolog",
+     "note": "spdlog rotating_file_sink::flush_ no-op",
+     "offset": 14045168,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "nolog",
+     "note": "spdlog file_helper::open no-op",
+     "offset": 14102656,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "nolog",
+     "note": "spdlog rotating_file_sink::sink_it_ no-op",
+     "offset": 14123664,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "nolog",
+     "note": "spdlog file_helper::size returns 0",
+     "offset": 14125296,
+     "old": "405348",
+     "new": "31c0c3"
+    },
+    {
+     "feature": "crash-reporter",
+     "note": "Sentry::init wrapper (ret+wipe)",
+     "offset": 14864304,
+     "old": "48895c24185556574154415541564157488bec4881ec80000000488b05af72f2014833c4488945f84c8bf24c8be94533e4488d0d88fa8b01e8b3f1ffff48baffffffffffffff7f84c00f84260200004d8b7e304d85ff0f8419020000498d762048b9feffffffffffff7f488bc1492bc74883f8180f825c06000048837e18077603488b360f57c00f1145b84d8d6718bb07000000488d7db84c3be37651498bdc4883cb07483bd97617488bd9488d0c124881f9001000007229e83fd721ffeb27b80a000000483bd8480f42d8488d4b01483bca0f87030600004803c975d233ffeb08e810821dff488bf848897db84c8965c848895dd04b8d1c3f4c8bc3488bd6488bcfe887bb2b010f1005e9f98b010f11043b0f100deef98b010f114c3b100f1005f2f98b010f11443b2033db6642891c67488b15dfdff0014883fa07764b488d145502000000488b0db2dff001488bc14881fa00100000722b4883c227488b49f8482bc14883e8084883f81f761648895c24204533c94533c033d233c9ff1554cc1a02cce8846923ff0f1045b80f11056bdff0010f104dc80f110d70dff001ba01000000498b4d08ff15d90d1b024533c0488d1507f9ffff498b4d08ff15cd0d1b020f57c00f1145b80f57c9f30f7f4dc8b930000000e81b811dff488bd0488945b8660f6f05552f7d01f30f7f45c80f100541f98b010f11000f100d47f98b010f1148108b0d4df98b018948200fb60547f98b01884224885a25488d4db8e8bce6ffff90488b55d04883fa0f764348ffc2488b4db8488bc14881fa00100000722b4883c227488b49f8482bc14883e8084883f81f761648895c24204533c94533c033d233c9ff156ccb1a02cce89c6823ff4533e4498bd649837e180f7603498b16498b4d08ff15940c1b02498d562048837a18077603488b12498b4d08ff15040d1b02498d564048837a180f7603488b12498b4d08ff15c40c1b02498d566048837a180f7603488b12498b4d08ff15740c1b02f3410f108ea00000000f5ac9498b4d08ff15d60c1b02498d968000000048837a180f7603488b12498b4d08ff159b0c1b02458bfc498b96b0000000498b86b8000000482bc248c1f8054885c00f843c01000041b81600000048b900000000000000804a8d34220f57c00f1145b80f57c9f30f7f4dc8488b7e1048837e180f7603488b3648b8ffffffffffffff7f483bf80f87660300004883ff0f771648897dc8b80f000000488945d00f10060f1145b8eb5f488bdf4883cb0f483bd8760a488bd8e863d421ffeb2a4883fb16490f42d8488d4b014885c9750433c0eb154881f9001000007207e83ed421ffeb05e8317f1dff488945b848897dc848895dd04c8d4701488bd6488bc8e8aeb82b01488b45d0488d55b84883f80f480f4755b8498b4d08ff15a40b1b02488b55d04883fa0f763148ffc2488b4db8488bc14881fa0010000072194883c227488b49f8482bc14883e8084883f81f0f87c1000000e8d76623ff41ffc74983c420498b96b0000000498b8eb8000000482bca48c1f9054963c7483bc10f82c7feffff4533e4ba01000000498b4d08ff15270b1b024d8bc5488d1592d023ff498b4d08ff15a30a1b02498b4d08ff15290b1b028bd0488d4dd8e8d51725ff904c8b45e8488b4df0488bc1492bc041bf23000000488d35b2f68b01493bc70f8290000000498d4023488945e8488d5dd84883f90f480f475dd8488d05b0f68b01483bc37633498d0418483bf0772a483bde771d498bfceb2333c048894424204533c94533c033d233c9ff15cec81a0290488bfb482bfeeb03498bff49ffc0488d4b23488bd3e8acb72b014c8bc7488bd6488bcbe85cb72b014c2bff488d56234803d7488d0c3b4d8bc7e846b72b01488d45d8eb1c4c897c242848897424204533c94533c0498bd7488d4dd8e823c61fff0f57c00f1145b80f57c9f30f7f4dc80f10000f1145b80f1048100f114dc84c89601048c740180f000000c60000488d4db8e83fe3ffff90488b55d04883fa0f764348ffc2488b4db8488bc14881fa00100000722b4883c227488b49f8482bc14883e8084883f81f76164c896424204533c94533c033d233c9ff15efc71a02cce81f6523ff660f6f05e9877b01f30f7f45c8c645b800488b55f04883fa0f764348ffc2488b4dd8488bc14881fa00100000722b4883c227488b49f8482bc14883e8084883f81f76164c896424204533c94533c033d233c9ff1591c71a02cce8c16423ffff151d091b02488bd8498d8ec8000000488379180f7603488b09ff150b091b024c8bc0488d15a9f17c01488bcbff15e0081b02488d0d11f58b01ff15eb081b024c8bc0488d1511f58b01488bcbff15c0081b02488bcbff151f091b02488b4df84833cce8e7d820ff488b9c24d00000004881c480000000415f415e415d415c5f5e5dc3e8360021ffcce8300021ffcce86c4d23ffcc",
+     "new": "c3cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "account",
+     "note": "token fetch stays silent",
+     "offset": 18099521,
+     "old": "0f8555010000",
+     "new": "660f1f440000"
+    },
+    {
+     "feature": "account",
+     "note": "getLoginCookies: no popup",
+     "offset": 18101320,
+     "old": "0f846d020000",
+     "new": "90e96d020000"
+    },
+    {
+     "feature": "account",
+     "note": "getLoginToken: no popup",
+     "offset": 18108554,
+     "old": "0f85b8000000",
+     "new": "660f1f440000"
+    },
+    {
+     "feature": "vip-theme",
+     "note": "Device ThemeMonitor::isMemberTheme_ always reads nxmain.is_member_theme",
+     "offset": 18527639,
+     "old": "7427",
+     "new": "eb27"
+    },
+    {
+     "feature": "promo-banner",
+     "note": "TopNoticePresenterImpl: skip v2/top_notification query",
+     "offset": 20976192,
+     "old": "40",
+     "new": "c3"
+    },
+    {
+     "feature": "account",
+     "note": "notifyAccountFlow no-op 2",
+     "offset": 22693824,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "account",
+     "note": "notifyAccountFlow no-op 1",
+     "offset": 22790784,
+     "old": "40",
+     "new": "c3"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiTamper::penalty payload (wiped)",
+     "offset": 24965088,
+     "old": "488bc4488958104889701848897820554154415541564157488d68a14881ecf00000000f2970c8488b05725258014833c4488945174c8be1488b05194f61014885c00f84c70800004533ed4c896d8f488d4d8f48894d9f488945a7498b0424488b0848bf1ff9ef9eb60000004803cf48be7379143e6d010000483bce0f86af000000488d4d9fe805fdffff488b5d8f488d150417e100488d4dd7ff15d04d800190ba24000000488d0d2b15f600ff1505518001488945874c8d4dd74c8d4587488d55b7488bcbff150c54800190488d542430488bc8ff155d4d800190488d4db7ff150252800190488d4d87ff159f52800190488d4dd7ff15ec518001488b44243044396804741f41b801000000488d542430488d4dafff152c338001498b0c24488b00488901488d4c2430ff155f528001488d4d97ff158d4b8001498b0424488b08488d0439483bc6770a483b4d970f8da60700008b0dc979630165488b042558000000baf4310000488b04c88b0c02390d561463010f8fc507000048833d3c146301000f8471070000498b0c24488b45974889010f57c00f1145b70f57c9f30f7f4dc7b950000000e8196183fe488bc8488945b7660f6f05c309eb00f30f7f45c70f28054714f6000f11000f280d4d14f6000f1148100f28055214f6000f1140200f280d5714f6000f1148300fb7055c14f60066894140c6414200488d55b7488d4dd7e81f8684fe90488bd0488d4d87ff15b94f800190488bd0488b0d9e136301e86d6188fe90488d4d87ff155e51800190488b55ef4883fa0f764348ffc2488b4dd7488bc14881fa00100000722b4883c227488b49f8482bc14883e8084883f81f76164c896c24204533c94533c033d233c9ff152eab8001cce85e4889fe660f6f35286be100f30f7f75e7c645d700488b55cf4883fa0f764348ffc2488b4db7488bc14881fa00100000722b4883c227488b49f8482bc14883e8084883f81f76164c896c24204533c94533c033d233c9ff15d0aa8001cce8004889fe0f57c00f1145d7f30f7f75e7c645d7000f1145b70f57c9f30f7f4dc7b950000000e8c35f83fe488bc8488945b7660f6f056d08eb00f30f7f45c70f2805f112f6000f11000f280df712f6000f1148100f2805fc12f6000f1140200f280d0113f6000f1148300fb7050613f60066894140c6414200488d55b7488d4df7e8c98484fe904c8d4dd74533c0488bd0488b0d4f126301e83bb787fe90488b550f4883fa0f764348ffc2488b4df7488bc14881fa00100000722b4883c227488b49f8482bc14883e8084883f81f76164c896c24204533c94533c033d233c9ff15eaa98001cce81a4789fef30f7f7507c645f700488b55cf4883fa0f764348ffc2488b4db7488bc14881fa00100000722b4883c227488b49f8482bc14883e8084883f81f76164c896c24204533c94533c033d233c9ff1594a98001cce8c44689fef30f7f75c7c645b700488b55ef4883fa0f764348ffc2488b4dd7488bc14881fa00100000722b4883c227488b49f8482bc14883e8084883f81f76164c896c24204533c94533c033d233c9ff153ea98001cce86e4689fe488b05015180014889442438488d15dd11f600488d4dd7ff15e349800190ba0b000000488d0d7eade100ff15184d80014889442430488d4c2438e801a887fe488d542430488b4c2438e8748186fe488bf84885c00f85b8000000488d4db7ff151c4e80014c8bf8488d4c2438e8cfa787fe488b4c24384c8d7108498b5e08498bfd40b6014885db74670f1f80000000004c8bf3488d4b18488d542430ff157e4b800184c0750d488bfb40b601b808000000eb084032f6b810000000488b1c184885db75cc4885ff7422488d5718488d4c2430ff15484b800184c0750f488d4f20498bd7ff15ff488001eb1d488b4c243840887424204d8bce4d8bc7488d542430e8870d8afe488bf8488d4db7ff15664d8001488d4f20488d55d7ff15c048800190488d4c2430ff15f44d800190488d4dd7ff15414d80010f57c00f1145b70f57c9f30f7f4dc7b920000000e8075d83fe488945b7660f6f05240ae300f30f7f45c70f10059810f6000f1100f20f10059d10f600f20f1140100fb60d9910f600884818c64019004c8d4c243841b803000000488d55b7488b0db40f6301e8216d8afe90488b55cf4883fa0f764348ffc2488b4db7488bc14881fa00100000722b4883c227488b49f8482bc14883e8084883f81f76164c896c24204533c94533c033d233c9ff154fa78001cce87f4489fe488b05124f800148894424300f57c00f1145b70f57c9f30f7f4dc7b950000000e8435c83fe488bc8488945b7660f6f05ed04eb00f30f7f45c70f2805710ff6000f11000f280d770ff6000f1148100f28057c0ff6000f1140200f280d810ff6000f1148300fb705860ff60066894140c6414200488d55b7488d4df7e8498184fe90488bd0488d4d87ff15e34a8001904c8d442430488bd0488b0dc30e6301e8669a8afe90488d4d87ff15834c800190488b550f4883fa0f764348ffc2488b4df7488bc14881fa00100000722b4883c227488b49f8482bc14883e8084883f81f76164c896c24204533c94533c033d233c9ff1553a68001cce8834389fef30f7f7507c645f700488b55cf4883fa0f764348ffc2488b4db7488bc14881fa00100000722b4883c227488b49f8482bc14883e8084883f81f76164c896c24204533c94533c033d233c9ff15fda58001cce82d4389fef30f7f75c7c645b700488b4c2430e81bd889fe8b08bfffffffff85c974193bcf7470488b4c2430e8c86284fe8bcff00fc10883f901755b488b742430488b5e104885db7443488d4b18ff15904b8001488d4b20ff15864b8001488b4b084885c97405e8307b87fe488b4b104885c97405e8227b87fe41b808000000488b5610488bceff1587278001488bceff157627800190488d4d9fe844f5ffff488b5d8f41b801000000488d542430498b0c24ff15eb2b800190488bd0488d4dd7ff15f545800190ba24000000488d0d580df600ff1532498001488945874c8d45d7488d5587488bcbff15ad40800190488d4d87ff15ea4a800190488d4dd7ff15374a800190488d4c2430ff15d34a8001488b4d8fff158940800190488b4c2438e80dd789fe8b0885c9741883f9ff741e488b4c2438e8be6184fef00fc13883ff01750b488b4c2438e857a585fe90488b4d8f4885c9740b488b01ba01000000ff5018488b4d174833cce851b686fe4c8d9c24f0000000498b5b38498b7340498b7b48410f2873f0498be3415f415e415d415c5dc3488d0d840c6301e87ecc89fe833d780c6301ff0f8522f8ffff488b0587466101488905580c6301488d0d5d0c6301e893088afee903f8ffffcc",
+     "new": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiTamper::dispatchPenalty (ret+wipe)",
+     "offset": 24968336,
+     "old": "48895c2410574883ec20488bd9ff150d238001b918000000488bf8e8f75583fe48894424304885c07415c70001000000488d0d69ffffff48894808488958104533c941b802000000488bd0488bcf488b5c24384883c4205f48ff25a1448001",
+     "new": "c3cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiDebug::spawner (wiped)",
+     "offset": 24976272,
+     "old": "4883ec58b908000000e8093783fe4885c0740a488d0df60d00004889084889442468488d4c243848894c2428c7442420000000004c8bc84c8d053bd087fe33d233c9ff159081800148894424304885c0744b8b44243885c00f95c185c0742e84c9744d0f28442430660f7f442440488d4c2440e81b09910085c075340f57c00f29442430660f73d808660f7ec085c07407ff15f9818001cc4883c458c3c744243800000000b906000000e8a1778e0090b901000000e896778e00cc",
+     "new": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiDebug::chk1 (wiped)",
+     "offset": 24977392,
+     "old": "4883ec28ff1516da7f0185c00f95c04883c428c3",
+     "new": "cccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiDebug::chk3 (wiped)",
+     "offset": 24977424,
+     "old": "48895c24084889742410574881ec70010000488b05572258014833c44889842460010000488d0dc5a9f300ff1517db7f014885c00f84e1000000488d15b7d3f100488bc8ff159ed87f01488bd84885c00f84c5000000ff15dcd87f0133f648c74424401c01000033d2488974243041b8000100004889742448488d4c245489742450488bf8e8ed6b910041b0034889b42454010000ba0200000033c9ff1566d97f0141b003ba01000000488bc8ff1555d97f0141b003ba20000000488bc8ff1544d97f01ba23000000c7442444060000004c8bc0c744244802000000488d4c24406689b42454010000ff15f9d87f0185c0742841b90800000048897424204c8d442430ba1e000000488bcfffd385c0780a48397424300f95c0eb0232c0488b8c24600100004833cce80f8e86fe4c8d9c2470010000498b5b10498b7318498be35fc3",
+     "new": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiDebug::chk2 (wiped)",
+     "offset": 24977840,
+     "old": "4883ec28c744243000000000ff1586d77f01488bc8488d542430ff1538d87f01837c2430000f95c04883c428c3",
+     "new": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiDebug::init (wiped)",
+     "offset": 24979872,
+     "old": "b8f8130000e8223084fe482be0488b05cc1858014833c448898424e0130000b908000000e8de2883fe4885c0740a488d0ddb0100004889084889442430488d4c244848894c2428c7442420000000004c8bc84c8d0510c287fe33d233c9ff156573800148894424404885c00f84200100008b44244885c00f95c185c0742e84c90f84000100000f28442440660f7f442430488d4c2430e8e8fa900085c00f85e30000000f57c0660f7f442440e896fa9000c78424d4130000ffffffff89442454ba010000006666660f1f8400000000008bc8c1e91e33c869c16589076c03c28944945448ffc24881fa7002000072e1c744245070020000660f1f840000000000488d4c2450e85d1784fe8bc8488d04494803c083f80377200f1f840000000000488d4c2450e83d1784fe8bc8488d04494803c083f80472e848c1e820482dfdffff7f4835000000804889442430488d4c2430e8534284fee8f4f4ffff84c07512e8abf6ffff84c07509e802f5ffff84c0748e488d0d97da6201e8672f84fef0ff00e97affffffb901000000e8b0688e0090c744244800000000b906000000e89d688e00cc",
+     "new": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiDebug::loop (wiped)",
+     "offset": 24980400,
+     "old": "b8d8130000e8122e84fe482be0488b05bc1658014833c448898424c0130000e813f9900089442434b901000000c78424b4130000ffffffff0f1f8400000000008bd0c1ea1e33d069c26589076c03c189448c3448ffc14881f97002000072e1c744243070020000660f1f840000000000488d4c2430e8dd1584fe8bc0488d4c242048c1e81d482df8ffff7f4835000000804889442420e8ff4084fe488d0d5ed96201e868a389fe8b089085c97ec2b901000000e83f2683fe488bc84889442420e80eb383fe488d0d34d96201e8042e84fef0ff08e83f4485fe488bc8e87c2285feeb8d",
+     "new": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "anti-tamper",
+     "note": "AntiDebug::start (ret+wipe)",
+     "offset": 24985536,
+     "old": "488d542408488d0decc56201e9efceffff",
+     "new": "c3cccccccccccccccccccccccccccccccc"
+    },
+    {
+     "feature": "startup-carousel",
+     "note": "StartupImageManager::fetchImageInfos_ no-op (no promo carousel fetch)",
+     "offset": 25694016,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "vip-theme",
+     "note": "Device: never overwrite nxmain.is_member_theme from account member status",
+     "offset": 29326832,
+     "old": "48",
+     "new": "c3"
+    },
+    {
+     "feature": "location-btn",
+     "note": "launch location.bat via ShellExecuteW(SW_HIDE) cave",
+     "offset": 39548928,
+     "old": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "new": "4881ec6802000031c9488d54243041b804010000ff154680a10085c074703d0401000073694189c04c8d4c243041ffc8785c6643833c415c75f34f8d4c41024c8d155a000000498b02498901498b420849894108498b42104989411066418b4218664189411831c9488d15270000004c8d4424304531c948c744242000000000c744242800000000ff15da17a2004881c468020000c36f00700065006e0000006c006f0063006100740069006f006e002e006200610074000000"
+    },
+    {
+     "feature": "about-credit",
+     "note": "AboutUsWin: replace 'This is the latest version' with credit",
+     "offset": 40175744,
+     "old": "5468697320697320746865206c61746573742076657273696f6e000000000000",
+     "new": "4d6f646465642062792054686520426179204861626f75722044616262657200"
+    },
+    {
+     "feature": "account",
+     "note": "feature Login off",
+     "offset": 40617292,
+     "old": "03000000",
+     "new": "50000000"
+    },
+    {
+     "feature": "faq",
+     "note": "feature HelpCenter/FAQ off",
+     "offset": 40617316,
+     "old": "09000000",
+     "new": "50000000"
+    },
+    {
+     "feature": "game-boost",
+     "note": "feature UU off (Game Boost)",
+     "offset": 40617452,
+     "old": "2b000000",
+     "new": "50000000"
+    },
+    {
+     "feature": "game-zone",
+     "note": "feature GameTools off (Game Zone menu, toolbar, hotkey, config fetch)",
+     "offset": 40617456,
+     "old": "2c000000",
+     "new": "50000000"
+    },
+    {
+     "feature": "remote",
+     "note": "feature UURemote off",
+     "offset": 40617460,
+     "old": "2d000000",
+     "new": "50000000"
+    },
+    {
+     "feature": "promo-banner",
+     "note": "feature TopNotice off",
+     "offset": 40617512,
+     "old": "3a000000",
+     "new": "50000000"
+    },
+    {
+     "feature": "faq",
+     "note": "feature FAQ menu entry off",
+     "offset": 40617580,
+     "old": "4b000000",
+     "new": "50000000"
+    }
+   ]
   }
  ],
  "remove": [
@@ -1306,7 +1847,8 @@
   {
    "feature": "device-browser",
    "paths": [
-    "nx_device/15.0/shell/CefView"
+    "nx_device/15.0/shell/CefView",
+    "nx_device/12.0/shell/CefView"
    ]
   },
   {
@@ -1314,7 +1856,9 @@
    "paths": [
     "nx_main/crashpad_handler.exe",
     "nx_device/15.0/shell/crashpad_handler.exe",
-    "nx_device/15.0/shell/MuMuNxCrashReporter.exe"
+    "nx_device/15.0/shell/MuMuNxCrashReporter.exe",
+    "nx_device/12.0/shell/crashpad_handler.exe",
+    "nx_device/12.0/shell/MuMuNxCrashReporter.exe"
    ]
   }
  ],
@@ -1360,6 +1904,22 @@
    "src": "sentry_stub.dll",
    "dst": "nx_device/15.0/shell/sentry.dll",
    "backup": true
+  },
+  {
+   "src": "location.bat",
+   "dst": "nx_device/12.0/shell/location.bat",
+   "optional": true
+  },
+  {
+   "src": "location.py",
+   "dst": "nx_device/12.0/shell/location.py",
+   "optional": true
+  },
+  {
+   "src": "sentry_stub.dll",
+   "dst": "nx_device/12.0/shell/sentry.dll",
+   "backup": true,
+   "optional": true
   }
  ]
 }

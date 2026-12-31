@@ -2,6 +2,7 @@
 setlocal
 set "NX=%~dp0MuMu-setup-nxmain-V1.8.24.6331-overseas-1216224210.exe"
 set "M15=%~dp0MuMu-setup-mumu15-V15.8.24.6330-overseas-1216224517.exe"
+set "M12=%~dp0MuMu-setup-nemux-V12.8.24.6329-overseas-1216224454.exe"
 set "PV=6.8.24.0"
 set "DST=C:\Program Files\Netease\MuMuPlayer"
 set "INPUT="
@@ -20,7 +21,9 @@ for %%F in ("%DST%\configs\install_config.json" "%DST%\configs\main\install_conf
 
 "%NX%" /action=install_prepare %COMMON% || exit /b %ERRORLEVEL%
 "%M15%" /action=install_prepare %COMMON% || exit /b %ERRORLEVEL%
+if exist "%M12%" ("%M12%" /action=install_prepare %COMMON% || exit /b %ERRORLEVEL%)
 "%M15%" /action=commit %COMMON% || exit /b %ERRORLEVEL%
+if exist "%M12%" ("%M12%" /action=commit %COMMON% || exit /b %ERRORLEVEL%)
 "%NX%" /action=commit %COMMON% || exit /b %ERRORLEVEL%
 
 echo ALL_OK

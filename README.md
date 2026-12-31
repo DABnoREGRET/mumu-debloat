@@ -35,6 +35,9 @@ Download the **6.8.24** overseas installers from [LOVECHEN/mumu-release (`win-6.
 | --- | --- |
 | `MuMu-setup-nxmain-V1.8.24.6331-overseas-1216224210.exe` | `f3390c9d36b42a453b84a62cc0cff0b6c128b43e67374473c08901e99586238c` |
 | `MuMu-setup-mumu15-V15.8.24.6330-overseas-1216224517.exe` | `45db690c9ba83893ec8832f45150f281789dfff6e81dd48e13e38c05a437c05f` |
+| `MuMu-setup-nemux-V12.8.24.6329-overseas-1216224454.exe` *(optional, Android 12)* | `ebfcd1a2dc93dc4c7aaa9d19424b4811ebbd3e87054bf404f9be5cb06796a649` |
+
+If `MuMu-setup-nemux-V12.8.24.6329-overseas-1216224454.exe` is placed next to `install_mumu.bat`, it is installed automatically alongside Android 15.
 
 Optional checksum check in PowerShell:
 
@@ -65,10 +68,10 @@ Order of operations:
 2. Kills any running `MuMuPlayerRemoteService.exe`, `MuMuPlayerRemoteBackend.exe`, `MuMuPlayerRemoteHealthd.exe`, and `StreamerCodecDetector.exe` processes.
 3. **Deletes** `MuMuPlayerRemoteService` via `sc.exe delete` (and optional `MuMuPlayerRemoteHealthd` if ever registered), saving metadata to `debloat_backup\<version>\service.json` for restore.
 4. Patches Manager (`MuMuNxMainCore.dll` / `MuMuNxMain.exe`) and VM (`MuMuNxDevice.exe`).
-5. Moves remote, updater, desktop ads, telemetry, WeChat games, and both `CefView` browser directories (`nx_main/CefView` and `nx_device/15.0/shell/CefView`, ~229 MB) into `<MuMu>\debloat_backup\<version>\` (keeps `QCefView.dll` for static import).
-6. Blanks helper entries in `install_config.json` and marks it read-only.
+5. Moves remote, updater, desktop ads, telemetry, WeChat games, and `CefView` browser directories (`nx_main/CefView` and `nx_device/15.0/shell/CefView`, plus `nx_device/12.0/shell/CefView` when Android 12 is installed, ~229 MB each) into `<MuMu>\debloat_backup\<version>\` (keeps `QCefView.dll` for static import).
+6. Blanks helper entries in `install_config.json` (kept writable so additional engines such as Android 12 can still be installed).
 7. Disables MuMu & CEF application logging (`spdlog` file sinks, `CefCrashDiagnostics::configure`, and `MuMuManager.exe log off`).
-8. Deploys standalone `location.bat` + `location.py` into `nx_device\15.0\shell\` and hooks the built-in Virtual Location button to launch it.
+8. Deploys standalone `location.bat` + `location.py` into `nx_device\15.0\shell\` (and `nx_device\12.0\shell\` when Android 12 is installed) and hooks the built-in Virtual Location button to launch it.
 
 ### 6. Update KernelSU to v3.3.2 (LKM)
 
@@ -154,6 +157,7 @@ Add `--root "D:\MuMuPlayer"` after any command if MuMuPlayer is not auto-detecte
 - Server-backed paid features (Remote Play, UU Game Booster, cloud translation) are unavailable.
 - Not included in this kit: Windows `hosts` file rules or Windows firewall rules (in-VM app debloating and optional Android `/system/etc/hosts` blocking are available via `debloat\vm_debloat.bat` / `--hosts`).
 - Standalone Virtual Location uses OpenFreeMap vector tiles + Esri World Imagery satellite + OpenStreetMap Nominatim (no API key required).
+- **Android 12 instances:** creating Android 12 VMs in MuMu Manager works post-debloat (`install_config.json` is kept writable; if you debloated with an earlier version, re-run `debloat\debloat.bat` to clear the read-only flag and avoid `Error code: 14`). On `6.8.24.0`, `debloat\debloat.bat` automatically applies the same `MuMuNxDevice.exe` binary patches (76 edits), removes `nx_device/12.0/shell/CefView`, `crashpad_handler.exe`, and `MuMuNxCrashReporter.exe`, stubs `nx_device/12.0/shell/sentry.dll`, and deploys standalone `location.bat`/`location.py` when Android 12 is installed (skipping cleanly on Android 15-only installs). `debloat\vm_debloat.bat` live ADB mode and `fixboot` work on Android 12 VMs; `--base` and `debloat\kernelsu.bat` apply to Android 15 base images only (skipping Android 12).
 - Running a MuMu repair or update restores stock binaries and `system.vdi` — re-run `debloat\debloat.bat` and `debloat\kernelsu.bat` afterwards.
 
 ## Verification & Rollback

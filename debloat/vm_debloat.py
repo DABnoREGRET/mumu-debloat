@@ -248,6 +248,7 @@ def find_adb(root):
     for p in (
         os.path.join(root, 'nx_main', 'adb.exe'),
         os.path.join(root, 'nx_device', '15.0', 'shell', 'adb.exe'),
+        os.path.join(root, 'nx_device', '12.0', 'shell', 'adb.exe'),
     ):
         if os.path.isfile(p):
             return p
@@ -1248,6 +1249,8 @@ def status_base(root):
         print('=== Base image: %s ===' % name)
         if hook_ok:
             print('hook:    ready (KernelSU %s with MUMUBASE1 extractor)' % patch.info['kernelsu'])
+        elif not patch:
+            print('hook:    unsupported (no KernelSU base-image hook for this Android version; use live ADB mode)')
         else:
             print('hook:    NOT READY (state=%s; close MuMu and run debloat\\kernelsu.bat first)' % (state or 'unknown'))
         with Vdi(cur) as v:
@@ -1289,7 +1292,10 @@ def apply_base(root, targets, cache_dir, keyboard=False, keyboard_apk=None, keyb
         for cur in images:
             name = os.path.basename(os.path.dirname(cur))
             patch, state = ksu_kind(cur, patches)
-            hook_ok = bool(patch and state == 'patched' and patch.info.get('base_hook'))
+            if not patch:
+                print('dry-run  base %s: skipped (unsupported base image)' % name)
+                continue
+            hook_ok = bool(state == 'patched' and patch.info.get('base_hook'))
             print('dry-run  base %s: hook=%s | features=%s | pkgs=%d dirs=%d' % (
                 name, 'ready' if hook_ok else 'NOT READY', ','.join(feats),
                 len(targets), sum(1 for _, r, _, _ in targets if r)))
@@ -1299,7 +1305,10 @@ def apply_base(root, targets, cache_dir, keyboard=False, keyboard_apk=None, keyb
     for cur in images:
         name = os.path.basename(os.path.dirname(cur))
         patch, state = ksu_kind(cur, patches)
-        if not patch or state != 'patched' or not patch.info.get('base_hook'):
+        if not patch:
+            print('skipped  %s: unsupported base image (no KernelSU base-image hook), left alone' % name)
+            continue
+        if state != 'patched' or not patch.info.get('base_hook'):
             raise Stop(
                 '%s does not have the latest KernelSU base-image hook (state=%s). '
                 'Close MuMuPlayer and run debloat\\kernelsu.bat first.' % (name, state or 'unknown')
@@ -1313,6 +1322,8 @@ def apply_base(root, targets, cache_dir, keyboard=False, keyboard_apk=None, keyb
             if max(at, p8_off) < min(at + n, p8_off + p8_sz):
                 raise Stop('%s partition 8 overlaps KernelSU patch ranges.' % name)
         ready.append((cur, name, p8_off, p8_sz))
+    if not ready:
+        raise Stop('no supported base image found under %s (only Android 15 base images with the KernelSU hook are supported).' % root)
     tar_bytes, hdr_bytes, manifest = build_base_tar(
         targets, cache_dir,
         keyboard=keyboard, keyboard_apk=keyboard_apk, keyboard_config=keyboard_config,
