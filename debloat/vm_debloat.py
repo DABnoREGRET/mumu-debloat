@@ -1,8 +1,8 @@
 """Optional ADB helper to debloat running MuMuPlayer Android 15 VMs. Python 3.8+, stdlib only.
 
-  vm_debloat.py status  [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--ksu-modules] [--all] [--base]
-  vm_debloat.py apply   [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--ksu-modules] [--all] [--base] [--dry-run] [-y]
-  vm_debloat.py restore [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--ksu-modules] [--all] [--base] [--dry-run]
+  vm_debloat.py status  [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--ksu-modules] [--sw-avc] [--all] [--base]
+  vm_debloat.py apply   [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--ksu-modules] [--sw-avc] [--all] [--base] [--dry-run] [-y]
+  vm_debloat.py restore [--root DIR] [-v IDX] [--system] [--no-gms] [--system-disk] [--hosts] [--keyboard] [--ksu-modules] [--sw-avc] [--all] [--base] [--dry-run]
   vm_debloat.py fixboot [--root DIR] [-v IDX] [--dry-run]  rescue new VMs that hang on first boot
 
 Tiers:
@@ -28,7 +28,11 @@ Optional replacements & root features (root flags require su granted to Shell in
   --hosts         Block 22 MuMu/NetEase telemetry & ad domains. If bindhosts is installed,
                   manages a marked block inside /data/adb/bindhosts/blacklist.txt; otherwise
                   creates a reversible KernelSU overlay at /data/adb/modules/mumu_vm_hosts.
-  --all           Preset: --system --keyboard --browser --ksu-modules --hosts (--no-gms stays opt-in).
+  --sw-avc        Opt-in KernelSU module (mumu_sw_avc) setting ro.vendor.nemu.hwcodec.avcdec=0
+                  to disable MuMu's buggy c2.qti.avc.decoder and use Android's c2.android.avc.decoder
+                  software H.264 decoder (fixes in-game video err 0xe/14 and C2BqBuffer stalls;
+                  keeps Vulkan and HEVC/VP9 hardware decoders untouched).
+  --all           Preset: --system --keyboard --browser --ksu-modules --hosts (--no-gms, --sw-avc stay opt-in).
   --base          Write/inspect/clear the provisioning payload inside base system.vdi (partition 8)
                   so newly created VMs default to the selected features (requires debloat\\kernelsu.bat
                   applied and MuMuPlayer closed; no ADB or running VM needed).
@@ -49,6 +53,7 @@ BASE_TAR_BLOCK = 4096
 
 KSU_MODULE = '/data/adb/modules/mumu_vm_debloat'
 KSU_HOSTS_MODULE = '/data/adb/modules/mumu_vm_hosts'
+KSU_SW_AVC_MODULE = '/data/adb/modules/mumu_sw_avc'
 BINDHOSTS_DIR = '/data/adb/bindhosts'
 BINDHOSTS_BLACKLIST = '/data/adb/bindhosts/blacklist.txt'
 HOSTS_MARK_BEGIN = '# BEGIN mumu-debloat'
@@ -932,10 +937,89 @@ def restore_ksu_modules(adb, dev, template, dry_run=False):
             print('FAILED   ksu-mod  %-20s %s' % (mid, out[:120]))
 
 
+def render_sw_avc_install():
+    """Root shell lines that install the mumu_sw_avc KernelSU system.prop module."""
+    return [
+        'mkdir -p %s' % KSU_SW_AVC_MODULE,
+        'cat > %s/module.prop <<\'EOF\'' % KSU_SW_AVC_MODULE,
+        'id=mumu_sw_avc',
+        'name=MuMu Software H.264 Decoder',
+        'version=1.0',
+        'versionCode=1',
+        'author=mumu-debloat',
+        'description=Disables c2.qti.avc.decoder via ro.vendor.nemu.hwcodec.avcdec=0 so Android uses c2.android.avc.decoder',
+        'EOF',
+        'printf "ro.vendor.nemu.hwcodec.avcdec=0\\n" > %s/system.prop' % KSU_SW_AVC_MODULE,
+        'chmod 0755 %s' % KSU_SW_AVC_MODULE,
+        'chmod 0644 %s/module.prop %s/system.prop' % (KSU_SW_AVC_MODULE, KSU_SW_AVC_MODULE),
+        'echo sw-avc-ok',
+    ]
+
+
+def _sw_avc_exec(adb, dev, mgr, idx, lines):
+    if mgr and idx is not None:
+        out = run_as_root(mgr, idx, lines)
+        if out:
+            return out
+    if check_root(adb, dev):
+        cmd = ' ; '.join(lines)
+        _, out = run_tool(adb, '-s', dev, 'shell', 'su -c %s' % json.dumps(cmd))
+        return out
+    return None
+
+
+def status_sw_avc(adb, dev, mgr=None, idx=None):
+    out = _sw_avc_exec(adb, dev, mgr, idx, [
+        'if [ -d %s ] && [ ! -f %s/remove ]; then echo mod=installed; else echo mod=absent; fi' % (KSU_SW_AVC_MODULE, KSU_SW_AVC_MODULE),
+        'echo prop=$(getprop ro.vendor.nemu.hwcodec.avcdec)',
+    ])
+    if out is None:
+        print('sw-avc:  root not granted to Shell')
+        return
+    mod = 'installed' if 'mod=installed' in out else 'not installed'
+    m = re.search(r'prop=(\S*)', out)
+    pval = m.group(1) if m and m.group(1) else 'unset'
+    print('sw-avc:  KernelSU module %s: %s (ro.vendor.nemu.hwcodec.avcdec=%s)' % (
+        os.path.basename(KSU_SW_AVC_MODULE), mod, pval))
+
+
+def apply_sw_avc(adb, dev, dry_run=False, mgr=None, idx=None):
+    if dry_run:
+        print('dry-run  KernelSU module %s (ro.vendor.nemu.hwcodec.avcdec=0)' % os.path.basename(KSU_SW_AVC_MODULE))
+        return
+    out = _sw_avc_exec(adb, dev, mgr, idx, render_sw_avc_install())
+    if out is None:
+        raise Stop(
+            '--sw-avc needs root access for Shell. '
+            'Grant superuser to Shell in KernelSU Manager, then try again.'
+        )
+    if 'sw-avc-ok' not in out:
+        raise Stop('failed to install %s: %s' % (os.path.basename(KSU_SW_AVC_MODULE), out[:200]))
+    print('installed KernelSU module %s (reboot VM to use c2.android.avc.decoder)' % os.path.basename(KSU_SW_AVC_MODULE))
+
+
+def restore_sw_avc(adb, dev, dry_run=False, mgr=None, idx=None):
+    if dry_run:
+        print('dry-run  remove KernelSU module %s' % os.path.basename(KSU_SW_AVC_MODULE))
+        return
+    out = _sw_avc_exec(adb, dev, mgr, idx, [
+        'if [ -d %s ]; then rm -rf %s && echo sw-avc-removed; else echo sw-avc-absent; fi' % (KSU_SW_AVC_MODULE, KSU_SW_AVC_MODULE),
+    ])
+    if out is None:
+        raise Stop(
+            '--sw-avc restore needs root access for Shell. '
+            'Grant superuser to Shell in KernelSU Manager, then try again.'
+        )
+    if 'sw-avc-removed' in out:
+        print('removed  KernelSU module %s (reboot VM to re-enable c2.qti.avc.decoder)' % os.path.basename(KSU_SW_AVC_MODULE))
+    else:
+        print('ok       sw-avc: not installed')
+
+
 def process_vm(adb, vm, mode, targets, system_disk=False, hosts=False,
                keyboard=False, keyboard_apk=None, keyboard_config=KBD_CONFIG,
                browser=False, browser_apk=None, mgr=None,
-               ksu_modules=False, ksu_template=None, force=False, cache_dir=None,
+               ksu_modules=False, ksu_template=None, sw_avc=False, force=False, cache_dir=None,
                dry_run=False, yes=False):
     idx = vm.get('index', '?')
     name = vm.get('name') or ('VM %s' % idx)
@@ -1000,6 +1084,8 @@ def process_vm(adb, vm, mode, targets, system_disk=False, hosts=False,
             status_keyboard(adb, dev, all_pkgs, act_pkgs, dis_pkgs)
         if ksu_modules:
             status_ksu_modules(adb, dev, ksu_template)
+        if sw_avc:
+            status_sw_avc(adb, dev, mgr=mgr, idx=idx)
         if system_disk or hosts:
             if check_root(adb, dev):
                 if system_disk:
@@ -1053,6 +1139,11 @@ def process_vm(adb, vm, mode, targets, system_disk=False, hosts=False,
                 apply_hosts(adb, dev, dry_run=dry_run)
             else:
                 restore_hosts(adb, dev, dry_run=dry_run)
+        if sw_avc:
+            if mode == 'apply':
+                apply_sw_avc(adb, dev, dry_run=dry_run, mgr=mgr, idx=idx)
+            else:
+                restore_sw_avc(adb, dev, dry_run=dry_run, mgr=mgr, idx=idx)
     print()
 
 
@@ -1240,6 +1331,7 @@ def render_base_boot_completed():
         '  { echo "%s"; cat "$MB/hosts_domains.txt"; echo "%s"; } >> "$TMP"' % (HOSTS_MARK_BEGIN, HOSTS_MARK_END),
         '  mv -f "$TMP" "$BL"',
         'fi',
+        '[ -f "$MB/sw_avc.sh" ] && sh "$MB/sw_avc.sh" || true',
         'echo "$ID" > "$MB/.provisioned_id"',
         'echo "=== mumu_base provision done $ID ==="',
     ]) + '\n'
@@ -1257,7 +1349,7 @@ def _tar_add_bytes(tf, name, data, mode=0o644):
 
 def build_base_tar(targets, cache_dir, keyboard=False, keyboard_apk=None, keyboard_config=KBD_CONFIG,
                    browser=False, browser_apk=None,
-                   hosts=False, ksu_modules=False, ksu_template=None):
+                   hosts=False, ksu_modules=False, ksu_template=None, sw_avc=False):
     """Build deterministic USTAR tar + 4096B MUMUBASE1 header for system.vdi partition 8."""
     bloat_pkgs = [pkg for pkg, _, _, _ in targets]
     bloat_dirs = [rel for _, rel, _, _ in targets if rel]
@@ -1312,6 +1404,9 @@ def build_base_tar(targets, cache_dir, keyboard=False, keyboard_apk=None, keyboa
                     _tar_add_bytes(tf, 'ksu/%s.zip' % mid, f.read())
                 ksu_ids.append(mid)
             features.append('ksu-modules')
+        if sw_avc:
+            _tar_add_bytes(tf, 'sw_avc.sh', ('\n'.join(render_sw_avc_install()) + '\n').encode('utf-8'), 0o755)
+            features.append('sw-avc')
         manifest['features'] = features
         manifest['ksu_modules'] = ksu_ids
         _tar_add_bytes(tf, 'manifest.json', json.dumps(manifest, separators=(',', ':')).encode('utf-8'))
@@ -1362,7 +1457,7 @@ def status_base(root):
 
 def apply_base(root, targets, cache_dir, keyboard=False, keyboard_apk=None, keyboard_config=KBD_CONFIG,
                browser=False, browser_apk=None,
-               hosts=False, ksu_modules=False, ksu_template=None, dry_run=False):
+               hosts=False, ksu_modules=False, ksu_template=None, sw_avc=False, dry_run=False):
     if not dry_run:
         busy = running(root, HELPERS)
         if busy:
@@ -1380,6 +1475,8 @@ def apply_base(root, targets, cache_dir, keyboard=False, keyboard_apk=None, keyb
         feats.append('hosts')
     if ksu_modules:
         feats.append('ksu-modules(%d)' % len(ksu_template or ()))
+    if sw_avc:
+        feats.append('sw-avc')
     if dry_run:
         for cur in images:
             name = os.path.basename(os.path.dirname(cur))
@@ -1421,6 +1518,7 @@ def apply_base(root, targets, cache_dir, keyboard=False, keyboard_apk=None, keyb
         keyboard=keyboard, keyboard_apk=keyboard_apk, keyboard_config=keyboard_config,
         browser=browser, browser_apk=browser_apk,
         hosts=hosts, ksu_modules=ksu_modules, ksu_template=ksu_template,
+        sw_avc=sw_avc,
     )
     need = BASE_HDR_SIZE + len(tar_bytes)
     for cur, name, p8_off, p8_sz in ready:
@@ -1573,6 +1671,8 @@ def main():
                     help='also remove system APK dirs via root/KernelSU (requires su granted to Shell)')
     ap.add_argument('--hosts', action='store_true',
                     help='install/remove telemetry & ad hosts blocklist (auto-integrates with bindhosts)')
+    ap.add_argument('--sw-avc', action='store_true',
+                    help='install/remove KernelSU module mumu_sw_avc (ro.vendor.nemu.hwcodec.avcdec=0 for software H.264 decode)')
     ap.add_argument('--keyboard', action='store_true',
                     help='replace stock host IME with Plektra 26.12 + LSPosed nemuinit bridge (mumu_ime_bridge.apk)')
     ap.add_argument('--keyboard-apk', help='local Plektra APK path (default: download 26.12)')
@@ -1584,7 +1684,7 @@ def main():
     ap.add_argument('--ksu-template', default=DEFAULT_KSU_TEMPLATE,
                     help='KernelSU module template JSON (default: debloat/ksu_modules.json)')
     ap.add_argument('--all', action='store_true',
-                    help='preset: enable --system --keyboard --browser --ksu-modules --hosts (--no-gms stays opt-in)')
+                    help='preset: enable --system --keyboard --browser --ksu-modules --hosts (--no-gms, --sw-avc stay opt-in)')
     ap.add_argument('--base', action='store_true',
                     help='patch/inspect/clear the base system.vdi provisioning payload (no running VM needed)')
     ap.add_argument('--force', action='store_true', help='reinstall already-installed KernelSU modules')
@@ -1626,7 +1726,7 @@ def main():
                 keyboard=a.keyboard, keyboard_apk=a.keyboard_apk, keyboard_config=a.keyboard_config,
                 browser=a.browser, browser_apk=a.browser_apk,
                 hosts=a.hosts, ksu_modules=a.ksu_modules, ksu_template=ksu_tpl,
-                dry_run=a.dry_run,
+                sw_avc=a.sw_avc, dry_run=a.dry_run,
             )
             print('\nDone.')
         else:
@@ -1645,7 +1745,7 @@ def main():
             system_disk=a.system_disk, hosts=a.hosts,
             keyboard=a.keyboard, keyboard_apk=a.keyboard_apk, keyboard_config=a.keyboard_config,
             browser=a.browser, browser_apk=a.browser_apk, mgr=find_manager(root),
-            ksu_modules=a.ksu_modules, ksu_template=ksu_tpl,
+            ksu_modules=a.ksu_modules, ksu_template=ksu_tpl, sw_avc=a.sw_avc,
             force=a.force, cache_dir=a.cache_dir,
             dry_run=a.dry_run, yes=a.yes,
         )

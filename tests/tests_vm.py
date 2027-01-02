@@ -451,6 +451,49 @@ class VmDebloatTests(unittest.TestCase):
         with self.assertRaises(vm_debloat.Stop):
             self._run(['status', '-v', '9'])
 
+    def test_sw_avc_apply_restore_and_base(self):
+        script = '\n'.join(vm_debloat.render_sw_avc_install())
+        self.assertIn('mumu_sw_avc', script)
+        self.assertIn('ro.vendor.nemu.hwcodec.avcdec=0', script)
+        self.assertIn('sw-avc-ok', script)
+
+        self.vms[0].root = True
+        def fake_root(mgr, idx, lines):
+            joined = '\n'.join(lines)
+            if 'sw-avc-ok' in joined:
+                self.vms[0].installed_ksu_mods['mumu_sw_avc'] = '1.0'
+                return 'sw-avc-ok'
+            if 'mod=installed' in joined:
+                st = 'installed' if 'mumu_sw_avc' in self.vms[0].installed_ksu_mods else 'absent'
+                pval = '0' if st == 'installed' else '2'
+                return 'mod=%s\nprop=%s' % (st, pval)
+            if 'sw-avc-removed' in joined:
+                if self.vms[0].installed_ksu_mods.pop('mumu_sw_avc', None):
+                    return 'sw-avc-removed'
+                return 'sw-avc-absent'
+            return ''
+
+        with mock.patch.object(vm_debloat, 'run_as_root', side_effect=fake_root):
+            dout = self._run(['apply', '--sw-avc', '--dry-run'])
+            self.assertIn('dry-run  KernelSU module mumu_sw_avc', dout)
+            out = self._run(['apply', '--sw-avc'])
+            self.assertIn('installed KernelSU module mumu_sw_avc', out)
+            sout = self._run(['status', '--sw-avc'])
+            self.assertIn('installed', sout)
+            self.assertIn('avcdec=0', sout)
+            rout = self._run(['restore', '--sw-avc'])
+            self.assertIn('removed  KernelSU module mumu_sw_avc', rout)
+            rout2 = self._run(['restore', '--sw-avc'])
+            self.assertIn('not installed', rout2)
+
+        raw_tar, _, manifest = vm_debloat.build_base_tar([], self.tmp, sw_avc=True)
+        self.assertIn('sw-avc', manifest['features'])
+        with tarfile.open(fileobj=io.BytesIO(raw_tar), mode='r:') as tf:
+            names = tf.getnames()
+            self.assertIn('sw_avc.sh', names)
+            self.assertIn(b'ro.vendor.nemu.hwcodec.avcdec=0', tf.extractfile('sw_avc.sh').read())
+            self.assertIn(b'sw_avc.sh', tf.extractfile('boot_completed.sh').read())
+
     def _make_fake_base_vdi(self):
         mb = 1 << 20
         n = 72
