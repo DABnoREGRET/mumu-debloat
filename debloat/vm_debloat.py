@@ -762,6 +762,9 @@ def apply_keyboard(adb, dev, cache_dir, apk_path=None, dry_run=False, mgr=None, 
     bridge_msg = ''
     if os.path.isfile(IME_BRIDGE_APK):
         _, bout = run_tool(adb, '-s', dev, 'install', '-r', IME_BRIDGE_APK, timeout=60)
+        if 'INSTALL_FAILED_UPDATE_INCOMPATIBLE' in bout:
+            run_tool(adb, '-s', dev, 'uninstall', IME_BRIDGE_PKG, timeout=30)
+            _, bout = run_tool(adb, '-s', dev, 'install', '-r', IME_BRIDGE_APK, timeout=60)
         if 'Success' in bout:
             lspd_out = run_as_root(mgr, idx, render_lspd_enable_bridge()) if mgr and idx is not None else ''
             if 'lspd-bridge-ok' in lspd_out:
