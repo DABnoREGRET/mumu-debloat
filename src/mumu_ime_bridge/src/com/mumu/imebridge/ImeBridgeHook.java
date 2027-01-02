@@ -9,6 +9,7 @@ import android.os.Looper;
 import android.os.Parcel;
 import android.os.RemoteException;
 import android.util.Log;
+import android.view.KeyEvent;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 
@@ -332,7 +333,7 @@ public class ImeBridgeHook implements IXposedHookLoadPackage {
                 if (ims == null) {
                     return;
                 }
-                if ("HIDESELF".equals(cmd)) {
+                if ("HIDESELF".equals(cmd) || "TEXT_CONTROL:HIDESELF".equals(cmd)) {
                     ims.requestHideSelf(0);
                     return;
                 }
@@ -342,13 +343,27 @@ public class ImeBridgeHook implements IXposedHookLoadPackage {
                 }
                 if (cmd.startsWith("TEXT_CONTROL:")) {
                     String ctrl = cmd.substring("TEXT_CONTROL:".length());
-                    if ("COPY".equals(ctrl)) {
+                    if ("BACKSPACE".equals(ctrl) || "DELETE".equals(ctrl)) {
+                        sendKeyDownUp(ic, KeyEvent.KEYCODE_DEL);
+                    } else if ("ENTER".equals(ctrl)) {
+                        handleEnter(ic, ims.getCurrentInputEditorInfo());
+                    } else if ("UP".equals(ctrl)) {
+                        sendKeyDownUp(ic, KeyEvent.KEYCODE_DPAD_UP);
+                    } else if ("DOWN".equals(ctrl)) {
+                        sendKeyDownUp(ic, KeyEvent.KEYCODE_DPAD_DOWN);
+                    } else if ("LEFT".equals(ctrl)) {
+                        sendKeyDownUp(ic, KeyEvent.KEYCODE_DPAD_LEFT);
+                    } else if ("RIGHT".equals(ctrl)) {
+                        sendKeyDownUp(ic, KeyEvent.KEYCODE_DPAD_RIGHT);
+                    } else if ("COPY".equals(ctrl)) {
                         ic.performContextMenuAction(android.R.id.copy);
                     } else if ("CUT".equals(ctrl)) {
                         ic.performContextMenuAction(android.R.id.cut);
                     } else if ("SELECTALL".equals(ctrl)) {
                         ic.performContextMenuAction(android.R.id.selectAll);
                     }
+                } else if (cmd.startsWith("PREEDIT:")) {
+                    ic.setComposingText(cmd.substring("PREEDIT:".length()), 1);
                 } else if (cmd.startsWith("TEXT_INJECTION:")) {
                     ic.commitText(cmd.substring("TEXT_INJECTION:".length()), 1);
                 } else if (cmd.startsWith("TEXT:")) {
@@ -356,6 +371,29 @@ public class ImeBridgeHook implements IXposedHookLoadPackage {
                 }
             }
         });
+    }
+
+    private static void sendKeyDownUp(InputConnection ic, int keyCode) {
+        ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, keyCode));
+        ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, keyCode));
+    }
+
+    private static void handleEnter(InputConnection ic, EditorInfo info) {
+        if (info == null || (info.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) {
+            sendKeyDownUp(ic, KeyEvent.KEYCODE_ENTER);
+            return;
+        }
+        int action = info.imeOptions & EditorInfo.IME_MASK_ACTION;
+        if (action == EditorInfo.IME_ACTION_GO
+                || action == EditorInfo.IME_ACTION_SEARCH
+                || action == EditorInfo.IME_ACTION_SEND
+                || action == EditorInfo.IME_ACTION_NEXT
+                || action == EditorInfo.IME_ACTION_DONE
+                || action == EditorInfo.IME_ACTION_PREVIOUS) {
+            ic.performEditorAction(action);
+        } else {
+            sendKeyDownUp(ic, KeyEvent.KEYCODE_ENTER);
+        }
     }
 
     private static synchronized List<ConfigRule> getRules() {
